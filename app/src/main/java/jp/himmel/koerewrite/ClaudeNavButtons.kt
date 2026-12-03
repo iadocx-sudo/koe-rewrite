@@ -43,7 +43,8 @@ class ClaudeNavButtons(private val svc: AccessibilityService) {
     private var left: View? = null
     private var right: View? = null
     var enabled = true
-        set(v) { field = v; if (!v) hide() else update() }
+        set(v) { if (field == v) return; field = v; if (!v) hide() else update() }
+    val isShowing get() = left != null || right != null
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), svc.resources.displayMetrics).toInt()

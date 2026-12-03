@@ -78,7 +78,6 @@ class ScreenTextService : AccessibilityService() {
             try {
                 val pm = getSystemService(android.os.PowerManager::class.java)
                 if (pm == null || pm.isInteractive) updateBubble()
-                nav?.let { it.enabled = navAllowed() }
             } catch (_: Throwable) {}
             main.postDelayed(this, 1000)
         }
@@ -115,12 +114,14 @@ class ScreenTextService : AccessibilityService() {
     private val updaterLate1 = Runnable { updateBubble() }
     private val updaterLate2 = Runnable { updateBubble() }
 
-    private val navUpd = Runnable { nav?.update() }
+    private val navUpd = Runnable { nav?.let { it.enabled = navAllowed(); it.update() } }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        main.removeCallbacks(navUpd)
-        main.postDelayed(navUpd, 150)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            main.removeCallbacks(navUpd)
+            main.postDelayed(navUpd, 150)
+        }
         main.removeCallbacks(updater)
         main.postDelayed(updater, 120)
         main.removeCallbacks(updaterLate1)
