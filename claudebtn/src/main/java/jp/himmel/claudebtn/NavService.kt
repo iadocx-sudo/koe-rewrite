@@ -54,6 +54,8 @@ class NavService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        startKeepAlive()
+        Keeper.schedule(this)
         nav = ClaudeNavButtons(this).also { it.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) }
         registerReceiver(screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
@@ -69,6 +71,23 @@ class NavService : AccessibilityService() {
     private fun kick() {
         main.removeCallbacks(upd); main.postDelayed(upd, 120)
         main.removeCallbacks(updLate); main.postDelayed(updLate, 700)
+    }
+
+    /** 常駐扱いにして、Xiaomiに止められにくくする（通知はOFFでも効果あり） */
+    private fun startKeepAlive() {
+        try {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm.createNotificationChannel(android.app.NotificationChannel(
+                "keep", "常駐", android.app.NotificationManager.IMPORTANCE_MIN))
+            val n = android.app.Notification.Builder(this, "keep")
+                .setSmallIcon(R.drawable.ic_fg)
+                .setContentTitle("Claudeボタン 待機中")
+                .setOngoing(true)
+                .build()
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(1, n)
+        } catch (_: Throwable) {}
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event != null) kick() }

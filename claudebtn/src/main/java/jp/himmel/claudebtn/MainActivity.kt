@@ -17,6 +17,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
+    private var guided = false
 
     private fun dp(v: Int) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -43,6 +44,15 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
 
+        col.addView(head("★ 止まっても自動で復活させる（PCで1回だけ）"))
+        col.addView(note("PCにスマホをUSB接続し、開発者オプションの「USBデバッグ」と「USBデバッグ（セキュリティ設定）」をONにして、PCで下のコマンドを1回実行。\n以後は、このアプリを開くだけで自動で再起動し、15分ごとの見回りと再起動後の自動復帰も効きます。"))
+        col.addView(btn("コマンドをコピー") {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", CMD))
+            android.widget.Toast.makeText(this, "コピーしました", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        col.addView(note(CMD))
+
         col.addView(head("② Xiaomi（MIUI/HyperOS）で止まらないように"))
         col.addView(note("アプリ情報 → 自動起動をON、バッテリーセーバー →「制限なし」。アプリ履歴（■）でこのアプリを長押し→🔒ロックも有効です。"))
 
@@ -62,7 +72,40 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        status.text = if (NavService.instance != null) "✅ 稼働中" else "⬜ 停止中（①でONにしてください）"
+        Keeper.schedule(this)
+        showStatus()
+        if (Keeper.running()) return
+        if (Keeper.canWrite(this)) {
+            // 開いただけで自動再起動
+            status.text = "🔄 再起動中…"
+            Keeper.revive(this) { showStatus() }
+        } else if (!guided) {
+            // 自動で起こせない場合は、ONにする画面へ直行（1回だけ）
+            guided = true
+            openToggle()
+        }
+    }
+
+    private fun showStatus() {
+        status.text = when {
+            Keeper.running() -> "✅ 稼働中"
+            Keeper.canWrite(this) -> "⚠️ 停止中（自動再起動できませんでした。①でONにしてください）"
+            else -> "⬜ 停止中 → ONにする画面を開きます（★を設定すると次から自動）"
+        }
+    }
+
+    private fun openToggle() {
+        val i = if (android.os.Build.VERSION.SDK_INT >= 33)
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, android.content.ComponentName(this, NavService::class.java).flattenToString())
+        else Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        try { startActivity(i) } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+        }
+    }
+
+    companion object {
+        const val CMD = "adb shell pm grant jp.himmel.claudebtn android.permission.WRITE_SECURE_SETTINGS"
     }
 
     private fun head(t: String) = TextView(this).apply {
