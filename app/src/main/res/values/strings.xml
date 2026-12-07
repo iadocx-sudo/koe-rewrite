@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">サイトブロック</string>
+    <string name="a11y_desc">Operaブラウザのアドレスバーだけを確認し、登録したサイトを開いたら「このサイトは見れません」と表示します。それ以外の情報は読み取り・送信しません。</string>
+</resources>
