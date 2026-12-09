@@ -52,7 +52,9 @@ object Keeper {
     }
 
     /** 15分ごとに生存確認（止まっていれば起こす）。軽い処理なので電池への影響はごく小さい */
-    fun schedule(c: Context) {
+    fun schedule(c: Context) = try { schedule0(c) } catch (e: Throwable) { Diag.log(c, "ERR job: " + Diag.trace(e)) }
+
+    private fun schedule0(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java) ?: return
         if (js.getPendingJob(1) != null) return
         js.schedule(

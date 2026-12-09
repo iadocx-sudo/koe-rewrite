@@ -17,6 +17,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
+    private lateinit var logView: TextView
     private var guided = false
 
     private fun dp(v: Int) =
@@ -67,6 +68,10 @@ class MainActivity : Activity() {
         })
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
+        col.addView(head("診断ログ（うまく動かない時はここをスクショ）"))
+        logView = TextView(this).apply { textSize = 11f; setTextIsSelectable(true); setTextColor(Color.parseColor("#444444")) }
+        col.addView(logView)
+
         setContentView(ScrollView(this).apply { addView(col) })
     }
 
@@ -86,7 +91,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun enabledInSettings(): Boolean {
+        val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        return on.split(':').any { it.startsWith("$packageName/") }
+    }
+
     private fun showStatus() {
+        if (::logView.isInitialized) {
+            val am = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            val bound = am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { it.resolveInfo.serviceInfo.packageName == packageName }
+            logView.text = "設定でON: ${enabledInSettings()} / システムが接続: $bound / 稼働: ${Keeper.running()} / 端末: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} Android ${android.os.Build.VERSION.RELEASE}\n\n" +
+                Diag.read(this).ifBlank { "（記録なし＝サービスが一度も起動していない）" }
+        }
         status.text = when {
             Keeper.running() -> "✅ 稼働中"
             Keeper.canWrite(this) -> "⚠️ 停止中（自動再起動できませんでした。①でONにしてください）"

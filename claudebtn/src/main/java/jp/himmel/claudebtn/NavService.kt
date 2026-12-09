@@ -29,8 +29,10 @@ class NavService : AccessibilityService() {
 
     private fun refresh() {
         val n = nav ?: return
-        n.update()
-        setWatchAll(n.isShowing)
+        try {
+            n.update()
+            setWatchAll(n.isShowing)
+        } catch (e: Throwable) { Diag.log(this, "ERR refresh: " + Diag.trace(e)) }
     }
 
     /** false = Claudeのイベントだけ（省電力待機） / true = 全アプリ（離脱検知用） */
@@ -54,13 +56,25 @@ class NavService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        startKeepAlive()
-        Keeper.schedule(this)
-        nav = ClaudeNavButtons(this).also { it.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) }
-        registerReceiver(screen, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
-        })
+        Diag.log(this, "service connected")
+        step("keepAlive") { startKeepAlive() }
+        step("schedule") { Keeper.schedule(this) }
+        step("buttons") { nav = ClaudeNavButtons(this).also { it.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) } }
+        step("receiver") {
+            registerReceiver(screen, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+            })
+        }
         kick()
+    }
+
+    private inline fun step(name: String, f: () -> Unit) {
+        try { f() } catch (e: Throwable) { Diag.log(this, "ERR $name: " + Diag.trace(e)) }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        Diag.log(this, "service unbound")
+        return super.onUnbind(intent)
     }
 
     fun setOn(on: Boolean) {
@@ -90,11 +104,14 @@ class NavService : AccessibilityService() {
         } catch (_: Throwable) {}
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event != null) kick() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null) try { kick() } catch (e: Throwable) { Diag.log(this, "ERR event: " + Diag.trace(e)) }
+    }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        Diag.log(this, "service destroyed")
         try { unregisterReceiver(screen) } catch (_: Exception) {}
         nav?.hide()
         instance = null
