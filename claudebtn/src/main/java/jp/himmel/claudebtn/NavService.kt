@@ -59,7 +59,7 @@ class NavService : AccessibilityService() {
         Diag.log(this, "service connected")
         step("keepAlive") { startKeepAlive() }
         step("schedule") { Keeper.schedule(this) }
-        step("buttons") { nav = ClaudeNavButtons(this).also { it.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) } }
+        step("buttons") { nav = ClaudeNavButtons(this).also { n -> n.logger = { m -> Diag.log(this, m) }; n.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) } }
         step("receiver") {
             registerReceiver(screen, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
