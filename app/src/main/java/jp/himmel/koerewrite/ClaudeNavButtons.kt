@@ -141,7 +141,7 @@ class ClaudeNavButtons(private val svc: AccessibilityService) {
     private fun show() {
         val (sw, sh) = screenSize()
         val nh = navBarHeight()
-        val w = (sw * 0.11f).toInt()
+        val w = (sw * 0.22f).toInt()
         val h = (nh - dp(8)).coerceAtLeast(dp(36))
         val y = sh - nh + (nh - h) / 2
         val m = dp(2)
