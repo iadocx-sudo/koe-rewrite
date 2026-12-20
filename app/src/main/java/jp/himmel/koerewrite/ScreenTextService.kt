@@ -68,18 +68,39 @@ class ScreenTextService : AccessibilityService() {
         wm = getSystemService(WindowManager::class.java)
         nav = ClaudeNavButtons(this).also { it.enabled = navAllowed() }
         startKeepAlive()
+        try {
+            registerReceiver(screenRx, android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_OFF)
+                addAction(android.content.Intent.ACTION_SCREEN_ON)
+            })
+        } catch (_: Throwable) {}
         main.removeCallbacks(poller)
         main.post(poller)
+    }
+
+    /** Screen off: stop all checks. Screen on: resume. */
+    private val screenRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+            if (i?.action == android.content.Intent.ACTION_SCREEN_OFF) {
+                main.removeCallbacks(poller)
+                main.removeCallbacks(updater)
+                main.removeCallbacks(updaterLate1)
+                main.removeCallbacks(updaterLate2)
+                hideBubble()
+            } else {
+                main.removeCallbacks(poller)
+                main.post(poller)
+            }
+        }
     }
 
     /** Checks every second whether a keyboard is showing, so the button never depends on a missed event. */
     private val poller = object : Runnable {
         override fun run() {
-            try {
-                val pm = getSystemService(android.os.PowerManager::class.java)
-                if (pm == null || pm.isInteractive) updateBubble()
-            } catch (_: Throwable) {}
-            main.postDelayed(this, 1000)
+            val pm = try { getSystemService(android.os.PowerManager::class.java) } catch (_: Throwable) { null }
+            if (pm != null && !pm.isInteractive) return   // screen off: stop until SCREEN_ON
+            try { updateBubble() } catch (_: Throwable) {}
+            main.postDelayed(this, if (bubble != null) 1000L else 3000L)
         }
     }
 
@@ -105,6 +126,7 @@ class ScreenTextService : AccessibilityService() {
 
     override fun onDestroy() {
         main.removeCallbacks(poller)
+        try { unregisterReceiver(screenRx) } catch (_: Throwable) {}
         hideBubble()
         nav?.hide()
         instance = null
@@ -125,9 +147,7 @@ class ScreenTextService : AccessibilityService() {
         main.removeCallbacks(updater)
         main.postDelayed(updater, 120)
         main.removeCallbacks(updaterLate1)
-        main.postDelayed(updaterLate1, 600)
-        main.removeCallbacks(updaterLate2)
-        main.postDelayed(updaterLate2, 1500)
+        main.postDelayed(updaterLate1, 700)
     }
 
     override fun onInterrupt() {}
@@ -155,11 +175,8 @@ class ScreenTextService : AccessibilityService() {
         ime.getBoundsInScreen(r)
         if (r.height() < dp(80)) { hideBubble(); return }
         kbTop = r.top
-        Gemini.prewarm(prefs.apiKey)
+        if (bubble == null) Gemini.prewarm(prefs.apiKey)
         showBubble()
-        // keep checking while shown so it reliably follows / hides with the keyboard
-        main.removeCallbacks(updater)
-        main.postDelayed(updater, 1500)
     }
 
     private fun bubbleW() = dp(58)

@@ -108,7 +108,7 @@ object Gemini {
     /** Opens the connection in advance and learns which light models this key can use. */
     fun prewarm(apiKey: String) {
         val now = System.currentTimeMillis()
-        if (apiKey.isBlank() || now - lastWarm < 45000) return
+        if (apiKey.isBlank() || now - lastWarm < 6 * 3600 * 1000L) return
         lastWarm = now
         Thread {
             try {
