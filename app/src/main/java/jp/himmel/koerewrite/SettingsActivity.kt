@@ -27,6 +27,7 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var statusView: TextView
     private lateinit var keyEdit: EditText
+    private lateinit var key2Edit: EditText
     private lateinit var modelEdit: EditText
     private lateinit var ruleEdit: EditText
     private lateinit var testView: TextView
@@ -50,7 +51,7 @@ class SettingsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#D9534F"))
         })
-        col.addView(note("Gboardの地球儀キーで切り替え → 話す → AIが整えた文章を入力 → 自動でGboardに戻ります。"))
+        col.addView(note("Gboardで入力 → 浮遊ボタンを押す → AIが文章を整えて置き換えます。音声入力も同じボタンから使えます。"))
 
         statusView = TextView(this).apply {
             textSize = 14f
@@ -76,15 +77,36 @@ class SettingsActivity : Activity() {
         col.addView(master, lpTop(12))
         col.addView(note("通知パネルのクイック設定「こえリライト」タイルからもON/OFFできます。"))
 
+        // which function is on tap
+        col.addView(head("ボタンの割り当て"))
+        val rbR = android.widget.RadioButton(this).apply { id = View.generateViewId(); text = "リライト優先（タップ=✨リライト／長押し=🎤音声）" }
+        val rbV = android.widget.RadioButton(this).apply { id = View.generateViewId(); text = "音声優先（タップ=🎤音声／長押し=✨リライト）" }
+        col.addView(android.widget.RadioGroup(this).apply {
+            addView(rbR); addView(rbV)
+            check(if (prefs.tapRewrite) rbR.id else rbV.id)
+            setOnCheckedChangeListener { _, id ->
+                prefs.tapRewrite = id == rbR.id
+                ScreenTextService.instance?.refreshBubble()
+            }
+        })
+
         // 1 API key
         col.addView(head("① Gemini APIキー（無料）"))
         keyEdit = EditText(this).apply {
-            hint = "AIza..."
+            hint = "AQ. で始まるキー"
             setText(prefs.apiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             isSingleLine = true
         }
         col.addView(keyEdit)
+        col.addView(note("予備キー（任意）：上のキーがGoogleに拒否された時だけ自動で使います。無料枠の上限はプロジェクト単位のため、枠は増えません。"))
+        key2Edit = EditText(this).apply {
+            hint = "予備キー（空欄でも可）"
+            setText(prefs.apiKey2)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            isSingleLine = true
+        }
+        col.addView(key2Edit)
         col.addView(btn("APIキーを取得（Google AI Studio）") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
         })
@@ -156,7 +178,7 @@ class SettingsActivity : Activity() {
         col.addView(check("入力後、自動でGboardに戻る", prefs.autoReturn) { prefs.autoReturn = it })
         col.addView(check("画面の会話を文脈に使う", prefs.useScreen) { prefs.useScreen = it })
         col.addView(check("音声入力の最後に「エンター」と言うと送信まで行う", prefs.voiceEnter) { prefs.voiceEnter = it })
-        col.addView(check("キーボード表示中にボタンを出す（タップ=音声入力／長押し=AIリライト）④が必要", prefs.floatButton) {
+        col.addView(check("キーボード表示中にボタンを出す　④が必要", prefs.floatButton) {
             prefs.floatButton = it
             ScreenTextService.instance?.refreshBubble()
         })
@@ -197,7 +219,8 @@ class SettingsActivity : Activity() {
     }
 
     override fun onPause() {
-        save()
+        // an accidentally emptied field must not erase a working key (press 保存 to really clear it)
+        save(keepKeyIfBlank = true)
         super.onPause()
     }
 
@@ -206,8 +229,12 @@ class SettingsActivity : Activity() {
         refresh()
     }
 
-    private fun save() {
-        prefs.apiKey = keyEdit.text.toString()
+    private fun save(keepKeyIfBlank: Boolean = false) {
+        val old = prefs.apiKey + "|" + prefs.apiKey2
+        val k = keyEdit.text.toString()
+        if (k.isNotBlank() || !keepKeyIfBlank) prefs.apiKey = k
+        prefs.apiKey2 = key2Edit.text.toString()
+        if (old != prefs.apiKey + "|" + prefs.apiKey2) Gemini.resetBlocks()
         prefs.model = modelEdit.text.toString()
         prefs.extraRule = ruleEdit.text.toString()
         refresh()
@@ -228,23 +255,30 @@ class SettingsActivity : Activity() {
             "${mark(imeOn)} キーボード有効\n" +
             "${mark(a11y)} 画面読み取り・✨ボタン稼働中\n" +
             "${mark(batt)} バッテリー制限なし（常駐に必要）" +
-            (if (prefs.lastError.isNotBlank()) "\n\n直近のエラー: ${prefs.lastError}" else "")
+            (if (prefs.apiKey.startsWith("AIza")) "\n\n⚠ 旧形式のキー（AIza…）です。Googleが廃止を進めているため、①で新しいキー（AQ.…）を取得して貼り替えてください" else "") +
+            (if (prefs.lastOk.isNotBlank()) "\n\nGemini 最終成功: ${prefs.lastOk}" else "") +
+            (if (prefs.lastFail.isNotBlank()) "\n\nGemini 直近の失敗: ${prefs.lastFail}"
+            else if (prefs.lastError.isNotBlank()) "\n\n直近のエラー: ${prefs.lastError}" else "")
     }
 
     private fun runTest() {
         save()
-        val key = prefs.apiKey
-        if (key.isBlank()) { testView.text = "APIキーが空です"; return }
+        val keys = listOf("キー" to prefs.apiKey, "予備キー" to prefs.apiKey2).filter { it.second.isNotBlank() }
+        if (keys.isEmpty()) { testView.text = "APIキーが空です"; return }
         testView.text = "テスト中…"
         val model = prefs.model
-        val t0 = System.currentTimeMillis()
+        Gemini.resetBlocks()
         Thread {
-            val msg = try {
-                "✅ 成功（${System.currentTimeMillis() - t0}ms）: " + Gemini.test(key, model)
-            } catch (e: Throwable) {
-                "❌ 失敗（${System.currentTimeMillis() - t0}ms）: ${e.message}"
+            val msg = keys.joinToString("\n\n") { (name, key) ->
+                val t0 = System.currentTimeMillis()
+                try {
+                    val r = Gemini.test(key, model)
+                    "✅ $name 成功（${System.currentTimeMillis() - t0}ms）: $r"
+                } catch (e: Throwable) {
+                    "❌ $name 失敗: ${e.message}\n${(e as? GeminiException)?.detail.orEmpty()}"
+                }
             }
-            runOnUiThread { testView.text = msg }
+            runOnUiThread { testView.text = msg; refresh() }
         }.start()
     }
 

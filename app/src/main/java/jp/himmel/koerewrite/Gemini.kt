@@ -7,7 +7,16 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 
-class GeminiException(message: String, val code: Int) : Exception(message)
+class GeminiException(
+    message: String,
+    val code: Int,
+    /** the key itself (or its project) was refused, whatever the model */
+    val keyProblem: Boolean = false,
+    /** how long this model should be left alone (0 = no need) */
+    val coolMs: Long = 0L,
+    /** original message from Google, for the settings screen */
+    val detail: String = "",
+) : Exception(message)
 
 object Gemini {
 
@@ -74,8 +83,17 @@ object Gemini {
     @Volatile private var discovered: List<String> = emptyList()
     @Volatile var lastWinner: String? = null
         private set
-    private val dead = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    @Volatile private var lastWarm = 0L
+    /** "keyTag|model" -> time until which the model is skipped (quota used up, model missing...) */
+    private val coolUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** keyTag -> time until which a refused key is skipped when a spare key exists */
+    private val badKeyUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var nextWarm = 0L
+    @Volatile private var warmedTag = ""
+
+    internal var baseUrl = "https://generativelanguage.googleapis.com/v1beta"
+
+    private fun tag(apiKey: String) = Integer.toHexString(apiKey.hashCode())
+    private fun spareKey() = store?.getString("apiKey2", "") ?: ""
 
     private val STATIC_FAST = listOf(
         "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest")
@@ -86,6 +104,11 @@ object Gemini {
         store = sp
         discovered = (sp.getString("fastModels", "") ?: "").split(",").filter { it.isNotBlank() }
         lastWinner = sp.getString("lastWinner", null)
+        val now = System.currentTimeMillis()
+        (sp.getString("cool", "") ?: "").split(",").forEach {
+            val kv = it.split("=")
+            if (kv.size == 2) kv[1].toLongOrNull()?.let { t -> if (t > now) coolUntil[kv[0]] = t }
+        }
         (sp.getString("modes", "") ?: "").split(",").forEach {
             val kv = it.split("=")
             if (kv.size == 2) kv[1].toIntOrNull()?.let { m -> modeCache[kv[0]] = m }
@@ -97,22 +120,44 @@ object Gemini {
         sp.edit()
             .putString("fastModels", discovered.joinToString(","))
             .putString("lastWinner", lastWinner)
+            .putString("cool", coolUntil.entries.filter { it.value > System.currentTimeMillis() }
+                .joinToString(",") { "${it.key}=${it.value}" })
             .putString("modes", modeCache.entries.joinToString(",") { "${it.key}=${it.value}" })
             .apply()
     }
 
-    fun candidates(preferred: String): List<String> =
-        (listOfNotNull(lastWinner) + discovered.take(2) + listOf(preferred) + STATIC_FAST)
-            .filter { it.isNotBlank() && dead[it] != true }.distinct().take(4)
+    /** Models to try, best first. Models that are resting go last, so there is always something to try. */
+    fun candidates(apiKey: String, preferred: String): List<String> {
+        val now = System.currentTimeMillis()
+        val t = tag(apiKey)
+        val all = (listOfNotNull(lastWinner) + discovered.take(3) + listOf(preferred) + STATIC_FAST)
+            .filter { it.isNotBlank() }.distinct()
+        val (resting, free) = all.partition { (coolUntil["$t|$it"] ?: 0L) > now }
+        if (free.isNotEmpty()) return free.take(4)
+        return resting.sortedBy { coolUntil["$t|$it"] ?: 0L }.take(2)
+    }
+
+    private fun cool(apiKey: String, model: String, ms: Long) {
+        coolUntil["${tag(apiKey)}|$model"] = System.currentTimeMillis() + ms
+        persist()
+    }
+
+    /** Forget every "skip this" note (after the user saves a key or runs the test). */
+    fun resetBlocks() {
+        coolUntil.clear(); badKeyUntil.clear(); nextWarm = 0L
+        persist()
+    }
 
     /** Opens the connection in advance and learns which light models this key can use. */
     fun prewarm(apiKey: String) {
         val now = System.currentTimeMillis()
-        if (apiKey.isBlank() || now - lastWarm < 6 * 3600 * 1000L) return
-        lastWarm = now
+        val t = tag(apiKey)
+        if (apiKey.isBlank() || (t == warmedTag && now < nextWarm)) return
+        warmedTag = t
+        nextWarm = now + 15 * 60 * 1000L   // until it succeeds
         Thread {
             try {
-                val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+                val conn = (URL("$baseUrl/models?pageSize=200")
                     .openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000; readTimeout = 6000
                     setRequestProperty("x-goog-api-key", apiKey)
@@ -121,6 +166,7 @@ object Gemini {
                 val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 if (code in 200..299) {
+                    nextWarm = System.currentTimeMillis() + 6 * 3600 * 1000L
                     val arr = JSONObject(text).optJSONArray("models") ?: JSONArray()
                     val names = ArrayList<String>()
                     val bad = listOf("tts", "image", "live", "audio", "native", "embedding", "robotics", "computer")
@@ -147,57 +193,122 @@ object Gemini {
     }
 
     /**
-     * Text-only generation tuned for speed: starts the best model, adds another every 1.2s,
-     * returns the first success. Gives up at deadlineMs.
+     * Text-only generation. Uses the main key; the spare key is used only when Google refuses the main key
+     * itself (expired / blocked / invalid), not to get around the free quota.
      */
     fun generateFast(
         apiKey: String, preferred: String, contextText: String, extraRule: String, system: String,
         deadlineMs: Long = 10000, onWin: (String) -> Unit = {},
     ): String {
-        val models = candidates(preferred)
-        val q = java.util.concurrent.LinkedBlockingQueue<Pair<String, Result<String>>>()
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
         val start = System.currentTimeMillis()
-        models.forEachIndexed { i, m ->
+        val spare = spareKey().takeIf { it.isNotBlank() && it != apiKey }
+        val mainBad = (badKeyUntil[tag(apiKey)] ?: 0L) > start
+        val keys = when {
+            spare == null -> listOf(apiKey)
+            mainBad -> listOf(spare, apiKey)
+            else -> listOf(apiKey, spare)
+        }
+        var last: GeminiException? = null
+        for (k in keys) {
+            val left = deadlineMs - (System.currentTimeMillis() - start)
+            if (left < 500) break
+            try {
+                val out = raceModels(k, preferred, contextText, extraRule, system, left, deadlineMs, onWin)
+                badKeyUntil.remove(tag(k))
+                note(true, if (k == apiKey) "" else "（予備キー使用）", null)
+                return out
+            } catch (e: GeminiException) {
+                last = e
+                if (!e.keyProblem) break
+                badKeyUntil[tag(k)] = System.currentTimeMillis() + 10 * 60 * 1000L
+            }
+        }
+        val e = last ?: timeout(deadlineMs)
+        note(false, "", e)
+        throw e
+    }
+
+    private fun timeout(ms: Long) =
+        GeminiException("${ms / 1000}秒以内に応答がありませんでした（Geminiが混雑中）", -3)
+
+    /** Keeps the last success / failure for the settings screen. */
+    private fun note(ok: Boolean, extra: String, e: GeminiException?) {
+        val sp = store ?: return
+        val at = java.text.SimpleDateFormat("M/d H:mm", java.util.Locale.JAPAN).format(java.util.Date())
+        val ed = sp.edit()
+        if (ok) ed.putString("lastOk", "$at $lastWinner$extra").putString("lastFail", "").putString("lastError", "")
+        else ed.putString("lastFail", "$at ${e?.message}" + (if (e?.detail.isNullOrBlank()) "" else "\n詳細: ${e?.detail}"))
+        ed.apply()
+    }
+
+    /**
+     * Starts with the best model only. Another model is added at once when one fails, or when there is
+     * no answer after 2.5s, so a normal rewrite costs a single request of the free quota.
+     */
+    private fun raceModels(
+        apiKey: String, preferred: String, contextText: String, extraRule: String, system: String,
+        budgetMs: Long, shownMs: Long, onWin: (String) -> Unit,
+    ): String {
+        val q = java.util.concurrent.LinkedBlockingQueue<Pair<String, Result<String>>>()
+        val pending = ArrayDeque(candidates(apiKey, preferred))
+        val retried = HashSet<String>()
+        val start = System.currentTimeMillis()
+        var running = 0
+        var nextHedge = 0L
+        var keyErrors = 0
+        var quotaError: GeminiException? = null
+        var last: GeminiException? = null
+
+        fun launch(delayMs: Long) {
+            val m = pending.removeFirstOrNull() ?: return
+            running++
+            val left = (budgetMs - (System.currentTimeMillis() - start)).coerceIn(1000L, 9000L).toInt()
+            nextHedge = System.currentTimeMillis() + delayMs + (if (running == 1) 2500L else 1500L)
             Thread {
-                try {
-                    if (i > 0) Thread.sleep(1200L * i)
-                    if (done.get()) return@Thread
-                    q.put(m to Result.success(callAnyMode(apiKey, m, null, "", null, contextText, extraRule, system, 9000)))
-                } catch (e: Throwable) {
-                    q.put(m to Result.failure(e))
-                }
+                val r = try {
+                    if (delayMs > 0) Thread.sleep(delayMs)
+                    Result.success(callAnyMode(apiKey, m, null, "", null, contextText, extraRule, system, left))
+                } catch (e: Throwable) { Result.failure(e) }
+                q.put(m to r)
             }.start()
         }
-        var failures = 0
-        var last: Throwable? = null
-        while (true) {
-            val left = deadlineMs - (System.currentTimeMillis() - start)
+
+        launch(0)
+        while (running > 0) {
+            val now = System.currentTimeMillis()
+            val left = budgetMs - (now - start)
             if (left <= 0) break
-            val r = q.poll(left, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
-            val (m, res) = r
+            val wait = if (pending.isEmpty()) left else minOf(left, nextHedge - now).coerceAtLeast(1L)
+            val got = q.poll(wait, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (got == null) {
+                if (pending.isNotEmpty() && System.currentTimeMillis() >= nextHedge) launch(0)
+                continue
+            }
+            running--
+            val (m, res) = got
             if (res.isSuccess) {
-                done.set(true)
-                lastWinner = m
-                persist()
+                if (lastWinner != m) { lastWinner = m; persist() }
                 onWin(m)
                 return res.getOrThrow()
             }
-            val e = res.exceptionOrNull()
+            val t = res.exceptionOrNull()
+            val e = t as? GeminiException ?: GeminiException("エラー: ${t?.message ?: t?.javaClass?.simpleName}", -1)
             last = e
-            if (e is GeminiException) {
-                if (e.code == 404) dead[m] = true
-                // key problems: no point waiting for the others
-                if (e.code == 401 || e.code == 403 || (e.code == 400 && e.message.orEmpty().contains("API key", true))) {
-                    done.set(true); throw e
-                }
+            if (e.keyProblem) {
+                // Google sometimes refuses a good key once: believe it only the second time
+                if (++keyErrors >= 2) throw e
+                pending.addFirst(m)
+                launch(400)
+                continue
             }
-            failures++
-            if (failures >= models.size) break
+            if (e.code == 429) quotaError = e
+            if (e.coolMs > 0) cool(apiKey, m, e.coolMs)
+            val transient = e.code == 500 || e.code == 503 || e.code == -4
+            if (transient && retried.add(m)) pending.addLast(m)
+            if (pending.isNotEmpty()) launch(if (e.code == -4 || pending.first() in retried) 500 else 0)
         }
-        done.set(true)
-        if (failures >= models.size && last != null) throw last
-        throw GeminiException("${deadlineMs / 1000}秒以内に応答がありませんでした（Geminiが混雑中）", -3)
+        if (running > 0) throw timeout(shownMs)
+        throw quotaError ?: last ?: timeout(shownMs)
     }
 
     /** Tries the given model, then fallbacks only when the model is not found (404). */
@@ -248,8 +359,7 @@ object Gemini {
                 if (modeCache[model] != mode) { modeCache[model] = mode; persist() }
                 return r
             } catch (e: GeminiException) {
-                val keyProblem = e.message.orEmpty().contains("API key", true)
-                if (e.code == 400 && !keyProblem && mode < MODES - 1) { mode++; continue }
+                if (e.code == 400 && !e.keyProblem && mode < MODES - 1) { mode++; continue }
                 throw e
             }
         }
@@ -258,9 +368,11 @@ object Gemini {
     /** Text-only connectivity test. Returns "model: reply". */
     fun test(apiKey: String, model: String): String {
         var used = model
-        val out = generateFast(apiKey, model, "【接続テスト】「OK」とだけ出力してください。", "", SYSTEM_PROMPT,
-            onWin = { used = it })
-        return "$used（思考設定${modeCache[used] ?: "-"}／候補: ${candidates(model).joinToString(" → ")}）→ $out"
+        // this key only: the spare key must not hide a problem with the main one
+        val out = raceModels(apiKey, model, "【接続テスト】「OK」とだけ出力してください。", "", SYSTEM_PROMPT,
+            10000L, 10000L) { used = it }
+        note(true, "", null)
+        return "$used（思考設定${modeCache[used] ?: "-"}／候補: ${candidates(apiKey, model).joinToString(" → ")}）→ $out"
     }
 
     private fun call(
@@ -314,7 +426,7 @@ object Gemini {
             put("generationConfig", gc)
         }
 
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val url = URL("$baseUrl/models/$model:generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = minOf(15000, readMs / 2)
@@ -329,18 +441,7 @@ object Gemini {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             if (code !in 200..299) {
-                val msg = try {
-                    JSONObject(text).getJSONObject("error").getString("message")
-                } catch (e: Exception) { text.take(300) }
-                val friendly = when (code) {
-                    429 -> "無料枠の上限に達しました。少し待つか翌日に再試行してください。($msg)"
-                    401, 403 -> "APIキーが無効です。AI Studioでキーを確認してください。($msg)"
-                    400 -> if (msg.contains("API key", true)) "APIキーが無効です。AI Studioでキーの全文をコピーし直してください。($msg)" else "リクエストエラー: $msg"
-                    404 -> "モデル $model が見つかりません"
-                    500, 503 -> "Geminiが混雑中です。少し時間をおいて再試行してください。($msg)"
-                    else -> "Geminiエラー $code: $msg"
-                }
-                throw GeminiException(friendly, code)
+                throw errorOf(code, text, model, apiKey)
             }
             return parse(text)
         } catch (e: SocketTimeoutException) {
@@ -352,6 +453,54 @@ object Gemini {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun errorOf(code: Int, text: String, model: String, apiKey: String): GeminiException {
+        val err = try { JSONObject(text).optJSONObject("error") } catch (e: Exception) { null }
+        val msg = (err?.optString("message") ?: text).take(300)
+        var reason = ""
+        var daily = false
+        var retryMs = 0L
+        val det = err?.optJSONArray("details")
+        if (det != null) for (i in 0 until det.length()) {
+            val d = det.optJSONObject(i) ?: continue
+            if (d.has("reason")) reason = d.optString("reason")
+            if (d.has("retryDelay"))
+                retryMs = ((d.optString("retryDelay").removeSuffix("s").toDoubleOrNull() ?: 0.0) * 1000).toLong()
+            val v = d.optJSONArray("violations")
+            if (v != null) for (j in 0 until v.length())
+                if ((v.optJSONObject(j)?.optString("quotaId") ?: "").contains("PerDay")) daily = true
+        }
+        val detail = "HTTP $code${if (reason.isBlank()) "" else " $reason"} [$model] $msg"
+        val low = msg.lowercase()
+        val keyProblem = code == 401 ||
+            ((code == 400 || code == 403) && (low.contains("api key") || reason.startsWith("API_KEY"))) ||
+            (code == 403 && (low.contains("project") || low.contains("unregistered") || reason == "SERVICE_DISABLED"))
+        if (keyProblem) {
+            val why = when {
+                low.contains("leaked") -> "漏えい扱いで停止されています"
+                low.contains("expired") -> "期限切れです"
+                apiKey.startsWith("AIza") -> "旧形式（AIza…）のため拒否された可能性があります"
+                else -> "Googleに拒否されました"
+            }
+            return GeminiException("APIキーが$why。設定①で新しいキーに替えてください", code, true, 0L, detail)
+        }
+        return when (code) {
+            429 -> if (daily)
+                GeminiException("本日分の無料枠を使い切りました（日本時間16〜17時頃に回復）", 429, false, msToReset(), detail)
+            else
+                GeminiException("短時間の無料枠上限です。1分ほど待ってください", 429, false, retryMs.coerceIn(20_000L, 120_000L), detail)
+            403 -> GeminiException("モデル $model は使えません", 403, false, 3600_000L, detail)
+            404 -> GeminiException("モデル $model が見つかりません", 404, false, 24 * 3600_000L, detail)
+            500, 503 -> GeminiException("Geminiが混雑中です。少し待って再試行してください", code, false, 0L, detail)
+            else -> GeminiException("Geminiエラー $code", code, false, 0L, detail)
+        }
+    }
+
+    /** Daily quota returns at midnight Pacific time. */
+    private fun msToReset(): Long {
+        val z = java.time.ZonedDateTime.now(java.time.ZoneId.of("America/Los_Angeles"))
+        return java.time.Duration.between(z, z.toLocalDate().plusDays(1).atStartOfDay(z.zone)).toMillis() + 60_000L
     }
 
     private fun parse(json: String): String {

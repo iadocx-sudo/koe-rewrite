@@ -100,6 +100,7 @@ class ScreenTextService : AccessibilityService() {
             val pm = try { getSystemService(android.os.PowerManager::class.java) } catch (_: Throwable) { null }
             if (pm != null && !pm.isInteractive) return   // screen off: stop until SCREEN_ON
             try { updateBubble() } catch (_: Throwable) {}
+            if (!prefs.floatButton) return   // button OFF: nothing to check until it is switched ON
             main.postDelayed(this, if (bubble != null) 1000L else 3000L)
         }
     }
@@ -156,7 +157,11 @@ class ScreenTextService : AccessibilityService() {
 
     fun refreshBubble() {
         main.removeCallbacks(updater)
-        main.post(updater)
+        main.post {
+            hideBubble()   // rebuilt so that a changed tap / long-press setting shows at once
+            main.removeCallbacks(poller)
+            poller.run()
+        }
     }
 
     private fun ourImeId(): String? {
@@ -190,14 +195,23 @@ class ScreenTextService : AccessibilityService() {
         lp.y = (kbTop - above - bubbleH()).coerceAtLeast(0)
     }
 
-    /** One button: big ✨ (tap = rewrite), small "長押し🎤" strip (long press = voice). */
+    private fun idleLabel() = if (prefs.tapRewrite) "✨" else "🎤"
+    private fun rewriteGesture() = if (prefs.tapRewrite) "タップ" else "長押し"
+    private fun runAction(tap: Boolean) { if (tap == prefs.tapRewrite) onBubbleTap() else switchToVoice() }
+
+    private var dragging = false
+
+    /** One button: big icon = tap action, small strip = long-press action (chosen in the settings). */
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble() {
         val w = wm ?: return
         val existing = bubble
         val lp0 = bubbleLp
         if (existing != null && lp0 != null) {
+            if (dragging) return
+            val ox = lp0.x; val oy = lp0.y
             positionLp(lp0)
+            if (lp0.x == ox && lp0.y == oy) return   // nothing moved: no redraw
             try { w.updateViewLayout(existing, lp0) } catch (_: Exception) {}
             return
         }
@@ -213,19 +227,19 @@ class ScreenTextService : AccessibilityService() {
             orientation = android.widget.LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#FA8072"))
+                setColor(Color.parseColor(if (busy) "#BDBDBD" else "#FA8072"))
                 setStroke(dp(2), Color.WHITE)
             }
         }
         val rw = TextView(this).apply {
-            text = "🎤"
+            text = if (busy) "…" else idleLabel()
             textSize = 26f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
         }
         val div = View(this).apply { setBackgroundColor(Color.parseColor("#CCFFFFFF")) }
         val hint = TextView(this).apply {
-            text = "長押し✨"
+            text = if (prefs.tapRewrite) "長押し🎤" else "長押し✨"
             textSize = 10f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -242,14 +256,15 @@ class ScreenTextService : AccessibilityService() {
                 longFired = true
                 box.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 box.alpha = 1f
-                onBubbleTap()
+                dragging = false
+                runAction(tap = false)
             }
         }
         box.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
-                    moved = false; longFired = false
+                    moved = false; longFired = false; dragging = true
                     box.alpha = 0.7f
                     main.postDelayed(longPress, 450)
                     true
@@ -270,16 +285,17 @@ class ScreenTextService : AccessibilityService() {
                 MotionEvent.ACTION_UP -> {
                     main.removeCallbacks(longPress)
                     box.alpha = 1f
+                    dragging = false
                     if (longFired) {
                         // already handled
                     } else if (moved) {
                         val screenW = resources.displayMetrics.widthPixels
                         prefs.bubbleRight = (screenW - lp.x - bubbleW()).coerceAtLeast(0)
                         prefs.bubbleAbove = (kbTop - lp.y - bubbleH()).coerceAtLeast(0)
-                    } else switchToVoice()
+                    } else runAction(tap = true)
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> { main.removeCallbacks(longPress); box.alpha = 1f; true }
+                MotionEvent.ACTION_CANCEL -> { main.removeCallbacks(longPress); box.alpha = 1f; dragging = false; true }
                 else -> false
             }
         }
@@ -296,13 +312,14 @@ class ScreenTextService : AccessibilityService() {
 
     private fun hideBubble() {
         val v = bubble ?: return
+        dragging = false
         bubble = null
         bubbleLp = null
         rewriteBtn = null
         try { wm?.removeView(v) } catch (_: Exception) {}
     }
 
-    // ---- tap: rewrite the whole input field in place ----
+    // ---- rewrite the whole input field in place ----
 
     private var busy = false
     private var undoOriginal: String? = null
@@ -347,7 +364,7 @@ class ScreenTextService : AccessibilityService() {
         val node = focusedEditable()
         val text = node?.let { fieldText(it) }.orEmpty()
         if (node == null || text.isBlank()) {
-            toast("入力欄に文章がある状態で長押しするとAIリライトします")
+            toast("入力欄に文章がある状態で${rewriteGesture()}するとAIリライトします")
             return
         }
         // undo within 15s
@@ -373,7 +390,7 @@ class ScreenTextService : AccessibilityService() {
             } catch (e: Throwable) { Result.failure(e) }
             main.post {
                 busy = false
-                setBubbleLook("🎤", "#FA8072")
+                setBubbleLook(idleLabel(), "#FA8072")
                 result.onSuccess { out ->
                     val target = focusedEditable() ?: node
                     if (setFieldText(target, out)) {
@@ -381,7 +398,7 @@ class ScreenTextService : AccessibilityService() {
                         undoRewritten = out
                         undoUntil = System.currentTimeMillis() + 15000
                         prefs.lastError = ""
-                        toast("リライトしました（${(System.currentTimeMillis() - t0) / 1000}秒）。15秒以内にもう一度長押しで元に戻す")
+                        toast("リライトしました（${(System.currentTimeMillis() - t0) / 1000}秒）。15秒以内にもう一度${rewriteGesture()}で元に戻す")
                     } else {
                         val cm = getSystemService(android.content.ClipboardManager::class.java)
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("rewrite", out))
@@ -396,7 +413,7 @@ class ScreenTextService : AccessibilityService() {
         }.start()
     }
 
-    /** long press: switch to the voice keyboard */
+    /** switch to the voice keyboard */
     private fun switchToVoice() {
         val id = ourImeId()
         if (id == null) {

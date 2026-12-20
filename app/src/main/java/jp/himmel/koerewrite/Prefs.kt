@@ -19,7 +19,20 @@ class Prefs(context: Context) {
 
     var apiKey: String
         get() = sp.getString("apiKey", "") ?: ""
-        set(v) = sp.edit().putString("apiKey", v.trim()).apply()
+        set(v) = sp.edit().putString("apiKey", cleanKey(v)).apply()
+
+    /** used only when Google refuses the main key */
+    var apiKey2: String
+        get() = sp.getString("apiKey2", "") ?: ""
+        set(v) = sp.edit().putString("apiKey2", cleanKey(v)).apply()
+
+    val lastOk: String get() = sp.getString("lastOk", "") ?: ""
+    val lastFail: String get() = sp.getString("lastFail", "") ?: ""
+
+    /** true: tap = AI rewrite, long press = voice / false: the other way round */
+    var tapRewrite: Boolean
+        get() = sp.getBoolean("tapRewrite", true)
+        set(v) = sp.edit().putBoolean("tapRewrite", v).apply()
 
     var model: String
         get() = (sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL).ifBlank { DEFAULT_MODEL }
@@ -85,6 +98,9 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("extraRule", v).apply()
 
     companion object {
+        /** removes line breaks, spaces, quotes and invisible characters picked up when copying */
+        fun cleanKey(v: String) = v.filter { it in '!'..'~' && it != '"' && it != '\'' && it != '`' }
+
         const val DEFAULT_MODEL = "gemini-flash-lite-latest"
         val FALLBACK_MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
     }
