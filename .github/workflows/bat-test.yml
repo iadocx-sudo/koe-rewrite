@@ -1,0 +1,32 @@
+name: PC setup test
+on:
+  push:
+    branches: [site-block]
+    paths: ['tools/**', '.github/workflows/bat-test.yml']
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $w = "$env:RUNNER_TEMP\DL"; mkdir "$w\platform-tools","$w\siteblock" | Out-Null
+          Add-Type -TypeDefinition (Get-Content tools/test/FakeAdb.cs -Raw) -OutputAssembly "$w\platform-tools\adb.exe" -OutputType ConsoleApplication
+          copy tools\siteblock_setup.* "$w\siteblock\"
+          $env:SB_WAIT = '8'
+          function Case($name, $init, $want, $installs) {
+            $st = "$env:RUNNER_TEMP\st_$name"; mkdir $st | Out-Null; $env:SB_STATE = $st
+            foreach ($k in $init.Keys) { Set-Content "$st\$k" $init[$k] -NoNewline }
+            cmd /c "`"$w\siteblock\siteblock_setup.bat`" < nul"
+            $log = Get-Content "$w\siteblock\siteblock_log.txt" -Raw -Encoding UTF8
+            $n = @(Select-String -Path "$st\calls.txt" -Pattern '^install').Count
+            Write-Host "CASE $name installs=$n want=$want"
+            if ($log -notmatch "(?m)^$want") { Write-Host $log; throw "NG $name" }
+            if ($n -ne $installs) { throw "NG $name installs $n" }
+          }
+          Case fresh @{} 'done' 2
+          Case deny1 @{deny=1} 'done' 3
+          Case manual @{deny=9; manual=1} 'done' 6
+          Case already @{siteblock=36; claudebtn=41} 'done' 0
+          Case fail @{deny=9} 'install_failed' 3
+          Write-Host BAT_ALL_PASSED
