@@ -16,7 +16,7 @@ adb logcat -d -s Fake:I | grep "PAY OK"; if adb logcat -d -s Fake:I | grep RESTR
 if en | grep himmel; then exit 1; fi
 adb exec-out screencap -p > shots/1pay.png
 sleep 25; if en | grep himmel; then echo NG; exit 1; fi
-adb shell am start -n $S/.MainActivity; sleep 4; if en | grep himmel   # サイトブロックを開いても戻さない; then echo NG; exit 1; fi
+adb shell am start -n $S/.MainActivity; sleep 4; if en | grep himmel; then echo NG; exit 1; fi
 adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 4
 adb shell input keyevent KEYCODE_HOME; sleep 32
 en | grep NavService | grep ScreenTextService | grep BlockService      # 離れたら3つとも復帰
