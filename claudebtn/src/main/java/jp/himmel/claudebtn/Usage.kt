@@ -21,6 +21,7 @@ import android.widget.Toast
 /**
  * ↑ボタンの上に「40% 週残94%」または「40% 残31分」を出す（長押しで切替）。
  * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信は無し。残り分の表示中だけ1分ごとに文字を書き換える。
+ * 更新は、Claudeを開いた時・送信した時（5分以上あいた場合）・タップ時。
  */
 class UsageBadge(private val svc: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
@@ -62,7 +63,7 @@ class UsageBadge(private val svc: AccessibilityService) {
                 setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
                 setOnLongClickListener { sp.edit().putInt("mode", 1 - sp.getInt("mode", 0)).apply(); render(); true }
             }
-            try { wm.addView(v, lp); view = v } catch (_: Exception) {}
+            try { wm.addView(v, lp); view = v; autoRead(1000) } catch (_: Exception) {}
         } else try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
         if (!reading) { readScreen(); render() }
     }
@@ -117,18 +118,43 @@ class UsageBadge(private val svc: AccessibilityService) {
     private fun onTap() {
         if (reading) return
         if (readScreen()) { render(); return }
+        open(false)
+    }
+
+    /** 自動更新：Claudeを開いた時と送信した時だけ。前回から5分未満・入力中・Claude以外の画面なら何もしない */
+    fun autoRead(delay: Long) {
+        main.postDelayed({
+            val now = System.currentTimeMillis()
+            val last = maxOf(sp.getLong("at", 0L), sp.getLong("try", 0L))
+            if (reading || view == null || !sp.getBoolean("auto", true) || now - last < 5 * 60_000 || !inClaude() || typing()) return@postDelayed
+            if (readScreen()) { render(); return@postDelayed }
+            sp.edit().putLong("try", now).apply()
+            open(true)
+        }, delay)
+    }
+
+    private fun inClaude() = try { svc.rootInActiveWindow?.packageName?.toString() == ClaudeNavButtons.CLAUDE_PKG } catch (_: Exception) { false }
+
+    private fun typing(): Boolean = try {
+        val f = svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        svc.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } ||
+            (f != null && f.isEditable && !f.isShowingHintText && !f.text.isNullOrBlank())
+    } catch (_: Exception) { true }
+
+    private fun open(auto: Boolean) {
         try {
             svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/usage"))
                 .setPackage(ClaudeNavButtons.CLAUDE_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Throwable) {
             Diag.log(svc, "usage open ERR ${e.message}")
-            manual(); return
+            if (!auto) manual()
+            return
         }
         reading = true; render()
-        poll(System.currentTimeMillis() + 8000)
+        poll(System.currentTimeMillis() + 8000, auto)
     }
 
-    private fun poll(until: Long) {
+    private fun poll(until: Long, auto: Boolean) {
         main.postDelayed({
             when {
                 readScreen() -> {
@@ -136,10 +162,10 @@ class UsageBadge(private val svc: AccessibilityService) {
                     Diag.log(svc, "usage read ${sp.getInt("pct", -1)}%")
                     svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                 }
-                System.currentTimeMillis() < until -> poll(until)
-                else -> { reading = false; render(); Diag.log(svc, "usage screen not found"); manual() }
+                System.currentTimeMillis() < until && view != null -> poll(until, auto)
+                else -> { reading = false; render(); Diag.log(svc, "usage screen not found (auto=$auto)"); if (!auto) manual() }
             }
-        }, 400)
+        }, 250)
     }
 
     private fun manual() = toast("自動で開けませんでした。Claudeの設定→使用状況 を開いて、もう一度ここをタップしてください")

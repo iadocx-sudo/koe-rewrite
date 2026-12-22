@@ -69,12 +69,18 @@ class MainActivity : Activity() {
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
         col.addView(head("④ 5時間枠の使用率"))
-        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\n40%は最後にタップした時点の使用率です。ログイン不要・通信なし。70%で黄、90%で赤。"))
+        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\nClaudeを開いた時と↑で送信した時に自動更新します（5分以上あいた場合のみ。使用状況の画面が一瞬開いて戻ります）。ログイン不要・通信なし。70%で黄、90%で赤。"))
         col.addView(CheckBox(this).apply {
             text = "使用率を表示する"
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
             isChecked = u.getBoolean("on", true)
             setOnCheckedChangeListener { _, c -> u.edit().putBoolean("on", c).apply() }
+        })
+        col.addView(CheckBox(this).apply {
+            text = "自動で更新する"
+            val u = getSharedPreferences("usage2", MODE_PRIVATE)
+            isChecked = u.getBoolean("auto", true)
+            setOnCheckedChangeListener { _, c -> u.edit().putBoolean("auto", c).apply() }
         })
         col.addView(android.widget.RadioGroup(this).apply {
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
