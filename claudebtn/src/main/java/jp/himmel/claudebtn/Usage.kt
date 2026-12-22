@@ -18,6 +18,10 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -30,6 +34,13 @@ import java.net.URL
 object UsageFetcher {
     private const val BASE = "https://claude.ai"
 
+    fun ua(ctx: Context): String {
+        val d = try { WebSettings.getDefaultUserAgent(ctx) } catch (_: Throwable) { "" }
+        return d.replace("; wv)", ")").replace(Regex("Version/[0-9.]+ "), "").ifBlank {
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        }
+    }
+
     fun loggedIn(): Boolean {
         val c = try { CookieManager.getInstance().getCookie(BASE) } catch (_: Throwable) { null } ?: return false
         return c.contains("sessionKey=")
@@ -39,7 +50,7 @@ object UsageFetcher {
         val con = URL(BASE + path).openConnection() as HttpURLConnection
         con.connectTimeout = 8000; con.readTimeout = 8000
         con.setRequestProperty("Cookie", CookieManager.getInstance().getCookie(BASE) ?: "")
-        con.setRequestProperty("User-Agent", try { WebSettings.getDefaultUserAgent(ctx) } catch (_: Throwable) { "Mozilla/5.0" })
+        con.setRequestProperty("User-Agent", ua(ctx))
         con.setRequestProperty("Accept", "application/json")
         con.setRequestProperty("anthropic-client-platform", "web_claude_ai")
         val code = con.responseCode
@@ -155,26 +166,52 @@ class UsageBadge(private val svc: android.accessibilityservice.AccessibilityServ
 
 /** claude.ai にログインして、使用率を読めるようにする画面 */
 class LoginActivity : Activity() {
+    private lateinit var bar: TextView
+    private lateinit var web: WebView
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = TextView(this).apply {
-            text = "メールアドレスでログイン → 終わったらここをタップ（完了）"
+        bar = TextView(this).apply {
+            text = "読み込み中…"
             setPadding(30, 40, 30, 30); textSize = 15f; setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#D97757"))
         }
-        val web = WebView(this).apply {
-            settings.javaScriptEnabled = true; settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
-            loadUrl("https://claude.ai/login")
+        val hint = "メールアドレスでログイン → 終わったらここをタップ（完了）／長押しで再読み込み"
+        web = WebView(this)
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(web, true)
+        web.settings.apply {
+            javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
+            userAgentString = UsageFetcher.ua(this@LoginActivity)
+            javaScriptCanOpenWindowsAutomatically = true; setSupportMultipleWindows(false)
+            loadWithOverviewMode = true; useWideViewPort = true
         }
-        CookieManager.getInstance().setAcceptCookie(true)
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, p: Int) {
+                bar.text = if (p < 100) "読み込み中… $p%" else hint
+            }
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?) = false
+            override fun onReceivedError(view: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
+                if (req?.isForMainFrame == true) bar.text = "読み込み失敗（${err?.description}）長押しで再読み込み"
+            }
+            override fun onReceivedHttpError(view: WebView?, req: WebResourceRequest?, res: WebResourceResponse?) {
+                if (req?.isForMainFrame == true) bar.text = "エラー ${res?.statusCode}。長押しで再読み込み"
+            }
+        }
+        web.loadUrl("https://claude.ai/login")
+        bar.setOnLongClickListener { web.reload(); true }
         bar.setOnClickListener {
-            CookieManager.getInstance().flush()
+            cm.flush()
+            bar.text = "確認中…"
             Thread {
                 val r = try { UsageFetcher.fetch(this) } catch (e: Throwable) { null }
                 runOnUiThread {
+                    bar.text = hint
                     Toast.makeText(this, if (r != null) "接続OK：5時間枠 ${r.first}%" else "まだ取得できません。ログインを完了してください", Toast.LENGTH_LONG).show()
                     if (r != null) finish()
                 }
@@ -184,4 +221,7 @@ class LoginActivity : Activity() {
         col.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(col)
     }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
 }
