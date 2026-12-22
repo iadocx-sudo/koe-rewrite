@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SiteBlock"
-include(":app")
+include(":app", ":fakeopera")

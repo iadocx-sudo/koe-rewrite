@@ -6,7 +6,10 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.net.Uri
 import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -16,10 +19,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var edit: EditText
+    private lateinit var a11yBtn: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -35,19 +40,20 @@ class MainActivity : Activity() {
         })
         status = TextView(this).apply { textSize = 15f; setPadding(0, dp(12), 0, dp(4)) }
         col.addView(status)
-        col.addView(Button(this).apply {
+        a11yBtn = Button(this).apply {
             text = "ユーザー補助の設定を開く"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        })
+        }
+        col.addView(a11yBtn)
         col.addView(TextView(this).apply {
-            text = "ブロックするサイト（1行に1つ。例：youtube.com）"
+            text = "ブロックするサイト（1行に1つ。URLの貼り付けでOK）"
             textSize = 15f; setPadding(0, dp(20), 0, dp(4))
         })
         edit = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
             minLines = 6; gravity = Gravity.TOP or Gravity.START
-            hint = "youtube.com\nx.com"
+            hint = "https://www.youtube.com/\nx.com"
         }
         col.addView(edit)
         col.addView(Button(this).apply {
@@ -56,32 +62,73 @@ class MainActivity : Activity() {
         })
         col.addView(TextView(this).apply {
             textSize = 13f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0)
-            text = "・Operaで登録サイト（m. などのサブドメイン含む）を開くと、自動で前のページに戻り「このサイトは見れません」と表示します。\n" +
-                "・サイトを追加するのはすぐ反映。外すときは30秒待つ必要があります。"
+            text = "・サイト単位でブロックします。youtube.com なら m.youtube.com や個別ページもすべて対象です。\n" +
+                "・「youtube」のようにドット無しで書くと、その文字を含むサイトすべてが対象です。\n" +
+                "・Operaの共有メニューから「サイトブロック」を選んでも追加できます。\n" +
+                "・追加はすぐ反映。外すときは30秒待ちます。"
+        })
+        col.addView(Button(this).apply {
+            text = "動作テスト（Operaで example.com を開く）"; isAllCaps = false
+            setOnClickListener { test() }
+        })
+        val ver = packageManager.getPackageInfo(packageName, 0).versionName
+        col.addView(Button(this).apply {
+            text = "更新を確認（v$ver）"; isAllCaps = false
+            setOnClickListener {
+                thread { val m = Updater.run(applicationContext); runOnUiThread { toast(m) } }
+            }
         })
         setContentView(ScrollView(this).apply { addView(col) })
         edit.setText(Prefs.load(this).joinToString("\n"))
+        Keeper.schedule(this)
+        if (savedInstanceState == null) share(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        share(intent)
+    }
+
+    /** 共有メニューからの追加 */
+    private fun share(i: Intent?) {
+        if (i?.action != Intent.ACTION_SEND) return
+        val e = i.getStringExtra(Intent.EXTRA_TEXT)?.let { Sites.entry(it) }
+        if (e == null) { toast("サイトを読み取れませんでした"); return }
+        commit((Prefs.load(this) + e).distinct())
+        toast("$e をブロックに追加しました")
+    }
+
+    private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+
+    private fun test() {
+        val base = Intent(Intent.ACTION_VIEW, Uri.parse("https://${Sites.TEST}/"))
+        val opera = packageManager.queryIntentActivities(base, android.content.pm.PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }.firstOrNull { BlockService.isOpera(it) }
+        if (opera == null) toast("Operaが見つかりません") else startActivity(base.setPackage(opera))
     }
 
     override fun onResume() {
         super.onResume()
-        if (isServiceOn()) {
-            status.text = "✅ ブロック有効"
-            status.setTextColor(Color.parseColor("#2E7D32"))
-        } else {
-            status.text = "⚠ ブロック無効：下のボタン →「インストール済みアプリ」→「サイトブロック」をONにしてください"
-            status.setTextColor(Color.parseColor("#C62828"))
-        }
+        // 起動直後はサービスの接続を少し待ってから判定する
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (Keeper.running() || !Keeper.revive(this) { showStatus() }) showStatus()
+        }, 500)
     }
 
-    private fun isServiceOn(): Boolean {
-        val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return s.contains("$packageName/")
+    private fun showStatus() {
+        val on = Keeper.running()
+        a11yBtn.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE
+        status.text = when {
+            on && Keeper.canWrite(this) -> "✅ ブロック有効（自動復帰あり）"
+            on -> "✅ ブロック有効（自動復帰なし：PCからの初回設定が必要）"
+            else -> "⚠ ブロック無効：下のボタン →「インストール済みアプリ」→「サイトブロック」をONにしてください"
+        }
+        status.setTextColor(Color.parseColor(if (on) "#2E7D32" else "#C62828"))
     }
 
     private fun save() {
         val old = Prefs.load(this)
-        val next = edit.text.toString().split("\n").mapNotNull { Sites.normalize(it) }.distinct()
+        val next = edit.text.toString().split("\n").mapNotNull { Sites.entry(it) }.distinct()
         val removed = old.filter { it !in next }
         if (removed.isEmpty()) { commit(next); return }
 

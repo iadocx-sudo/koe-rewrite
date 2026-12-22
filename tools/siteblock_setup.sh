@@ -1,0 +1,50 @@
+# スマホ側で実行（adb shell sh）。権限付与→Opera確認→ブロック動作テスト
+P=jp.himmel.siteblock
+S=$P/$P.BlockService
+D=/data/local/tmp/siteblock
+mkdir -p $D
+echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.release)"
+dumpsys package $P | grep -m1 versionName
+pm grant $P android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
+appops set $P REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
+appops set $P 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
+dumpsys deviceidle whitelist +$P >/dev/null 2>&1; echo "battery_exempt=$?"
+cur=$(settings get secure enabled_accessibility_services)
+[ "$cur" = null ] && cur=
+rest=$(echo "$cur" | tr ':' '\n' | grep -v "^$P/" | grep . | tr '\n' ':')
+settings put secure enabled_accessibility_services "$rest$S"
+settings put secure accessibility_enabled 1
+sleep 3
+echo "enabled=$(settings get secure enabled_accessibility_services)"
+echo "--- opera"
+pm list packages | grep -i opera
+O=
+for x in com.opera.browser com.opera.gx com.opera.mini.native com.opera.browser.beta com.opera.mini.native.beta; do
+  pm path $x >/dev/null 2>&1 && O=$x && break
+done
+echo "use=$O $(dumpsys package $O | grep -m1 versionName)"
+[ -z "$O" ] && { echo "RESULT=NO_OPERA"; exit 0; }
+input keyevent KEYCODE_WAKEUP
+logcat -c
+am start -a android.intent.action.VIEW -d https://example.org/ -p $O >/dev/null
+sleep 7
+screencap -p $D/allowed.png
+echo "--- allowed test"
+logcat -d -s SiteBlock:I | grep "BLOCK" && echo "ALLOWED=NG" || echo "ALLOWED=OK"
+am start -a android.intent.action.VIEW -d https://example.com/ -p $O >/dev/null
+sleep 6
+screencap -p $D/blocked.png
+echo "--- block test"
+logcat -d -s SiteBlock:I | grep "BLOCK example.com" && echo "RESULT=OK" || echo "RESULT=NG"
+am force-stop $O
+# アドレス欄の部品名の確認（dumpはユーザー補助を一時停止させるので最後に行う）
+am start -a android.intent.action.VIEW -d https://example.org/ -p $O >/dev/null
+sleep 5
+uiautomator dump $D/ui.xml >/dev/null 2>&1
+echo "--- url bar"
+tr '>' '\n' < $D/ui.xml | grep "example.org" | head -5
+input keyevent KEYCODE_HOME
+sleep 3
+am start -n $P/.MainActivity >/dev/null
+sleep 3
+dumpsys accessibility | grep -q "$P" && echo "SERVICE=OK" || echo "SERVICE=NG"
