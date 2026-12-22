@@ -122,11 +122,11 @@ class UsageBadge(private val svc: AccessibilityService) {
     }
 
     /** 自動更新：Claudeを開いた時と送信した時だけ。前回から5分未満・入力中・Claude以外の画面なら何もしない */
-    fun autoRead(delay: Long) {
+    fun autoRead(delay: Long, afterSend: Boolean = false) {
         main.postDelayed({
             val now = System.currentTimeMillis()
             val last = maxOf(sp.getLong("at", 0L), sp.getLong("try", 0L))
-            if (reading || view == null || !sp.getBoolean("auto", true) || now - last < 5 * 60_000 || !inClaude() || typing()) return@postDelayed
+            if (reading || view == null || !sp.getBoolean("auto", true) || now - last < 5 * 60_000 || !inClaude() || typing(afterSend)) return@postDelayed
             if (readScreen()) { render(); return@postDelayed }
             sp.edit().putLong("try", now).apply()
             open(true)
@@ -135,9 +135,10 @@ class UsageBadge(private val svc: AccessibilityService) {
 
     private fun inClaude() = try { svc.rootInActiveWindow?.packageName?.toString() == ClaudeNavButtons.CLAUDE_PKG } catch (_: Exception) { false }
 
-    private fun typing(): Boolean = try {
+    /** 文字が入っている、またはキーボードが出ている。送信直後はキーボードが残るだけなので文字の有無だけを見る */
+    private fun typing(afterSend: Boolean): Boolean = try {
         val f = svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        svc.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } ||
+        (!afterSend && svc.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) ||
             (f != null && f.isEditable && !f.isShowingHintText && !f.text.isNullOrBlank())
     } catch (_: Exception) { true }
 
