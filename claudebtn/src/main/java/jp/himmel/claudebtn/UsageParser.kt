@@ -44,6 +44,12 @@ object UsageParser {
         return if (c.timeInMillis - now > WINDOW + 60_000) null else c.timeInMillis
     }
 
+    /** Claudeアプリの「設定」一覧画面か（チャット本文の単語で誤判定しないよう、見出しの完全一致で見る） */
+    fun isSettings(texts: List<String>): Boolean {
+        val t = texts.map { it.trim() }.toSet()
+        return listOf(listOf("設定", "請求", "使用状況", "プライバシー"), listOf("Settings", "Billing", "Usage", "Privacy")).any { t.containsAll(it) }
+    }
+
     /** 表示文字。mode 0 = 週の残り％ / 1 = 回復までの残り分 */
     fun label(pct: Int, week: Int, resetAt: Long, resetKnown: Boolean, mode: Int, now: Long): String =
         if (mode == 0) "$pct% 週残" + (if (week >= 0) "${100 - week}%" else "?")

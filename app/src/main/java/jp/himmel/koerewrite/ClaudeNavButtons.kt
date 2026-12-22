@@ -218,8 +218,6 @@ class ClaudeNavButtons(private val svc: AccessibilityService) {
         return sb.toString()
     }
 
-    /** 送信ボタンを実際に押せた時に呼ばれる */
-    var onSent: (() -> Unit)? = null
     var logger: ((String) -> Unit)? = null
     private fun log(m: String) { try { logger?.invoke(m) } catch (_: Throwable) {} }
 
@@ -300,7 +298,7 @@ class ClaudeNavButtons(private val svc: AccessibilityService) {
             c.getBoundsInScreen(r)
             if (r.bottom > bestBottom) { bestBottom = r.bottom; best = c }
         }
-        if (best?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { onSent?.invoke(); return }
+        if (best?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
         // 予備：入力欄の右下にある最も右のボタン
         var edit: AccessibilityNodeInfo? = null
         walk(root, 0) { n -> if (edit == null && n.isEditable && n.isVisibleToUser) edit = n }
@@ -318,6 +316,6 @@ class ClaudeNavButtons(private val svc: AccessibilityService) {
                 candRight = r.right; cand = n
             }
         }
-        if (cand?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) toast("送信ボタンが見つかりません") else onSent?.invoke()
+        if (cand?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) toast("送信ボタンが見つかりません")
     }
 }

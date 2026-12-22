@@ -34,4 +34,9 @@ class UsageParserTest {
         val t = listOf("現在のセッション", "0% 使用済み")
         assertEquals("0% 残?", label(t, 1, at(12, 0))); assertEquals("0% 週残?", label(t, 0, at(12, 0)))
     }
+    @Test fun settingsScreen() {
+        assertTrue(UsageParser.isSettings(listOf("設定", "Pro", "アカウント", "請求", "使用状況", "19", "外観", "プライバシー")))
+        assertFalse(UsageParser.isSettings(shot))
+        assertFalse(UsageParser.isSettings(listOf("設定→請求と使用状況、プライバシーを確認してください")))
+    }
 }
