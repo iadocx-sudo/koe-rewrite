@@ -20,6 +20,10 @@ object Keeper {
     fun canWrite(c: Context) =
         c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
 
+    /** PayPay利用中（Claudeボタンが補助をまとめてOFFにしている間）は戻さない */
+    fun paused(c: Context) =
+        Settings.Global.getLong(c.contentResolver, "himmel_a11y_pause_until", 0L) > System.currentTimeMillis()
+
     fun running() = BlockService.instance != null
 
     private fun others(c: Context) = (Settings.Secure.getString(c.contentResolver, ENABLED) ?: "")
@@ -27,7 +31,7 @@ object Keeper {
 
     /** 一度外して入れ直すと、システムが起動し直す。他アプリの設定はそのまま残す */
     fun revive(c: Context, done: () -> Unit = {}): Boolean {
-        if (!canWrite(c)) return false
+        if (!canWrite(c) || paused(c)) return false
         val cr = c.contentResolver
         val h = Handler(Looper.getMainLooper())
         return try {

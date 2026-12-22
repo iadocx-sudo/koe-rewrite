@@ -16,6 +16,17 @@ settings put secure enabled_accessibility_services "$rest$S"
 settings put secure accessibility_enabled 1
 sleep 3
 echo "enabled=$(settings get secure enabled_accessibility_services)"
+# Claudeボタン：PayPay利用中の自動OFF/ONに必要な許可
+C=jp.himmel.claudebtn
+if pm path $C >/dev/null 2>&1; then
+  echo "--- claudebtn"
+  dumpsys package $C | grep -m1 versionName
+  pm grant $C android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
+  appops set $C GET_USAGE_STATS allow; echo "usage=$?"
+  appops set $C REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
+  appops set $C 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
+  dumpsys deviceidle whitelist +$C >/dev/null 2>&1; echo "battery_exempt=$?"
+fi
 echo "--- opera"
 pm list packages | grep -i opera
 O=

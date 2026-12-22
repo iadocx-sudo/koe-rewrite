@@ -16,6 +16,7 @@ echo [1/3] スマホを待っています。スマホに許可の画面が出た
 echo [2/3] アプリを入れています。スマホに「インストール」が出たら押してください。
 "%ADB%" install -r site-block.apk >> "%LOG%" 2>&1
 if errorlevel 1 goto failed
+if exist claude-button.apk "%ADB%" install -r claude-button.apk >> "%LOG%" 2>&1
 echo [3/3] 設定とテスト中です。1分ほどスマホに触らないでください。
 "%ADB%" push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh >> "%LOG%" 2>&1
 "%ADB%" shell sh /data/local/tmp/siteblock_setup.sh >> "%LOG%" 2>&1

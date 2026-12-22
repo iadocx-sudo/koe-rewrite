@@ -119,6 +119,7 @@ class MainActivity : Activity() {
         val on = Keeper.running()
         a11yBtn.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE
         status.text = when {
+            Keeper.paused(this) -> "⏸ PayPay利用中のため休止（離れて約20秒で自動復帰）"
             on && Keeper.canWrite(this) -> "✅ ブロック有効（自動復帰あり）"
             on -> "✅ ブロック有効（自動復帰なし：PCからの初回設定が必要）"
             else -> "⚠ ブロック無効：下のボタン →「インストール済みアプリ」→「サイトブロック」をONにしてください"
