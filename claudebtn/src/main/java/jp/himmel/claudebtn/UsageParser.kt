@@ -4,10 +4,12 @@ import java.util.Calendar
 
 /** Claudeアプリの「使用状況」画面に出ている文字から、現在のセッション（5時間枠）の値だけを取り出す */
 object UsageParser {
-    data class Result(val pct: Int, val resetAt: Long)
+    /** resetKnown=false：リセット時刻が読めず、最長の5時間後と仮置き。week：週間制限(すべてのモデル)の使用率、読めなければ-1 */
+    data class Result(val pct: Int, val resetAt: Long, val resetKnown: Boolean, val week: Int)
 
     private val START = listOf("現在のセッション", "Current session")
     private val END = listOf("週間制限", "すべてのモデル", "Weekly limits", "All models")
+    private val WEEK = listOf("すべてのモデル", "All models")
     private val PCT = Regex("(\\d{1,3})\\s*[%％]")
     private val TIME = Regex("(午前|午後)?\\s*(\\d{1,2}):(\\d{2})\\s*(AM|PM)?", RegexOption.IGNORE_CASE)
     const val WINDOW = 5 * 60 * 60 * 1000L
@@ -18,12 +20,18 @@ object UsageParser {
         val e = END.map { all.indexOf(it, s, ignoreCase = true) }.filter { it >= 0 }.minOrNull() ?: all.length
         val part = all.substring(s, e)
         val pct = PCT.find(part)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 } ?: return null
-        return Result(pct, resetTime(part, now))
+        val reset = resetTime(part, now)
+        return Result(pct, reset ?: (now + WINDOW), reset != null, week(all, s))
     }
 
-    /** 「午後1:10」→ 次に来るその時刻。読めない・5時間より先なら、最長の5時間後とみなす */
-    private fun resetTime(part: String, now: Long): Long {
-        val m = TIME.find(part) ?: return now + WINDOW
+    private fun week(all: String, from: Int): Int {
+        val w = WEEK.map { all.indexOf(it, from, ignoreCase = true) }.filter { it >= 0 }.minOrNull() ?: return -1
+        return PCT.find(all, w)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 } ?: -1
+    }
+
+    /** 「午後1:10」→ 次に来るその時刻。読めない・5時間より先なら null */
+    private fun resetTime(part: String, now: Long): Long? {
+        val m = TIME.find(part) ?: return null
         var h = m.groupValues[2].toInt()
         val mark = (m.groupValues[1] + m.groupValues[4]).uppercase()
         if (mark == "午後" || mark == "PM") { if (h < 12) h += 12 } else if ((mark == "午前" || mark == "AM") && h == 12) h = 0
@@ -33,6 +41,11 @@ object UsageParser {
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
         if (c.timeInMillis <= now) c.add(Calendar.DAY_OF_MONTH, 1)
-        return if (c.timeInMillis - now > WINDOW + 60_000) now + WINDOW else c.timeInMillis
+        return if (c.timeInMillis - now > WINDOW + 60_000) null else c.timeInMillis
     }
+
+    /** 表示文字。mode 0 = 週の残り％ / 1 = 回復までの残り分 */
+    fun label(pct: Int, week: Int, resetAt: Long, resetKnown: Boolean, mode: Int, now: Long): String =
+        if (mode == 0) "$pct% 週残" + (if (week >= 0) "${100 - week}%" else "?")
+        else "$pct% 残" + (if (resetKnown) "${(resetAt - now + 59_999) / 60_000}分" else "?")
 }

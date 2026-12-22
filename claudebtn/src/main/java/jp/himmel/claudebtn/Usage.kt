@@ -17,13 +17,10 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * ↑ボタンの上に「40% 12:39」（使用率と読み取り時刻）を出す。
- * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信・定期処理は無し。
+ * ↑ボタンの上に「40% 週残94%」または「40% 残31分」を出す（長押しで切替）。
+ * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信は無し。残り分の表示中だけ1分ごとに文字を書き換える。
  */
 class UsageBadge(private val svc: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
@@ -31,6 +28,7 @@ class UsageBadge(private val svc: AccessibilityService) {
     private val sp = svc.getSharedPreferences("usage2", Context.MODE_PRIVATE)
     private var view: TextView? = null
     private var reading = false
+    private val tick = Runnable { render() }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), svc.resources.displayMetrics).toInt()
     private fun toast(t: String) = Toast.makeText(svc, t, Toast.LENGTH_LONG).show()
@@ -58,10 +56,11 @@ class UsageBadge(private val svc: AccessibilityService) {
         }
         if (view == null) {
             val v = TextView(svc).apply {
-                textSize = 11f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP); setPadding(dp(5), 0, dp(5), 0); gravity = Gravity.CENTER; setTextColor(Color.WHITE); maxLines = 1
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply { cornerRadius = dp(13).toFloat() }
                 setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
+                setOnLongClickListener { sp.edit().putInt("mode", 1 - sp.getInt("mode", 0)).apply(); render(); true }
             }
             try { wm.addView(v, lp); view = v } catch (_: Exception) {}
         } else try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
@@ -69,21 +68,28 @@ class UsageBadge(private val svc: AccessibilityService) {
     }
 
     fun hide() {
+        main.removeCallbacks(tick)
         view?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         view = null
     }
 
     private fun render() {
+        main.removeCallbacks(tick)
         val v = view ?: return
+        val now = System.currentTimeMillis()
+        val reset = sp.getLong("reset", 0L)
+        val mode = sp.getInt("mode", 0)
         val pct = sp.getInt("pct", -1)
-        val valid = pct >= 0 && System.currentTimeMillis() < sp.getLong("reset", 0L)
+        val valid = pct >= 0 && now < reset
         v.text = when {
             reading -> "読取中…"
-            valid -> "$pct% " + SimpleDateFormat("H:mm", Locale.JAPAN).format(Date(sp.getLong("at", 0L)))
+            valid -> UsageParser.label(pct, sp.getInt("week", -1), reset, sp.getBoolean("known", false), mode, now)
             else -> "％を確認"
         }
         (v.background as? GradientDrawable)?.setColor(Color.parseColor(
             when { valid && pct >= 90 -> "#E0C0392B"; valid && pct >= 70 -> "#E0B9770E"; else -> "#CC5A4A44" }))
+        // 次に文字が変わる時だけ起きる（残り分：1分ごと／週残：リセット時刻のみ）
+        if (valid) main.postDelayed(tick, if (mode == 1) (reset - now - 1) % 60_000 + 50 else reset - now + 50)
     }
 
     /** Claudeの「使用状況」画面が出ていれば値を保存して true */
@@ -94,7 +100,7 @@ class UsageBadge(private val svc: AccessibilityService) {
         collect(root, 0, texts)
         val now = System.currentTimeMillis()
         val r = UsageParser.parse(texts, now) ?: return false
-        sp.edit().putInt("pct", r.pct).putLong("reset", r.resetAt).putLong("at", now).apply()
+        sp.edit().putInt("pct", r.pct).putLong("reset", r.resetAt).putBoolean("known", r.resetKnown).putInt("week", r.week).apply()
         return true
     }
 

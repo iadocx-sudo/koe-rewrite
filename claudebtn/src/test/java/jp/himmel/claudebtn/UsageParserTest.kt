@@ -24,4 +24,14 @@ class UsageParserTest {
     @Test fun english() = assertEquals(at(13, 10), UsageParser.parse(listOf("Current session", "40% used", "Resets 1:10 PM", "Weekly limits"), at(12, 39))!!.resetAt)
     @Test fun weeklyIsNotUsed() = assertNull(UsageParser.parse(listOf("現在のセッション", "週間制限", "6% 使用済み"), at(12, 0)))
     @Test fun otherScreen() = assertNull(UsageParser.parse(listOf("チャット", "売上40%"), at(12, 0)))
+
+    private fun label(t: List<String>, mode: Int, now: Long) =
+        UsageParser.parse(t, now)!!.let { UsageParser.label(it.pct, it.week, it.resetAt, it.resetKnown, mode, now) }
+    @Test fun weekLabel() = assertEquals("40% 週残94%", label(shot, 0, at(12, 39)))
+    @Test fun minutesLabel() = assertEquals("40% 残31分", label(shot, 1, at(12, 39)))
+    @Test fun lastMinute() = assertEquals("40% 残1分", label(shot, 1, at(13, 9) + 59_000))
+    @Test fun unknownIsNotGuessed() {
+        val t = listOf("現在のセッション", "0% 使用済み")
+        assertEquals("0% 残?", label(t, 1, at(12, 0))); assertEquals("0% 週残?", label(t, 0, at(12, 0)))
+    }
 }

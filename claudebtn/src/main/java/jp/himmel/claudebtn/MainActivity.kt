@@ -69,12 +69,20 @@ class MainActivity : Activity() {
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
         col.addView(head("④ 5時間枠の使用率"))
-        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。「40% 12:39」は12:39時点で40%という意味です。ログイン不要・通信なし。70%で黄、90%で赤。"))
+        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\n40%は最後にタップした時点の使用率です。ログイン不要・通信なし。70%で黄、90%で赤。"))
         col.addView(CheckBox(this).apply {
             text = "使用率を表示する"
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
             isChecked = u.getBoolean("on", true)
             setOnCheckedChangeListener { _, c -> u.edit().putBoolean("on", c).apply() }
+        })
+        col.addView(android.widget.RadioGroup(this).apply {
+            val u = getSharedPreferences("usage2", MODE_PRIVATE)
+            listOf("5時間枠 ＋ 今週の残り％", "5時間枠 ＋ 回復までの残り分").forEachIndexed { i, t ->
+                addView(android.widget.RadioButton(this@MainActivity).apply { id = i + 1; text = t })
+            }
+            check(u.getInt("mode", 0) + 1)
+            setOnCheckedChangeListener { _, id -> if (id > 0) u.edit().putInt("mode", id - 1).apply() }
         })
 
         col.addView(head("診断ログ（うまく動かない時はここをスクショ）"))
