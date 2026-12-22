@@ -18,6 +18,11 @@ class App : Application() {
             prev?.uncaughtException(t, e)
         }
         Diag.log(this, "process start")
+        // 旧版(v26/v27)のログイン情報を端末から消す
+        try {
+            java.io.File(applicationInfo.dataDir, "app_webview").deleteRecursively()
+            getSharedPreferences("usage", MODE_PRIVATE).edit().clear().apply()
+        } catch (_: Throwable) {}
     }
 }
 

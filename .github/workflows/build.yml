@@ -20,7 +20,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build
-        run: gradle :app:assembleRelease :claudebtn:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :claudebtn:testReleaseUnitTest :claudebtn:assembleRelease --no-daemon --stacktrace
       - name: Rename
         run: |
           cp app/build/outputs/apk/release/app-release.apk koe-rewrite.apk
