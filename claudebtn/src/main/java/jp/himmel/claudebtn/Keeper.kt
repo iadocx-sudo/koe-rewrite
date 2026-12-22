@@ -56,6 +56,11 @@ object Keeper {
 
     private fun schedule0(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java) ?: return
+        if (js.getPendingJob(2) == null) js.schedule(
+            JobInfo.Builder(2, ComponentName(c, UpdateJob::class.java))
+                .setPeriodic(24 * 3600_000L).setPersisted(true)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()
+        )
         if (js.getPendingJob(1) != null) return
         js.schedule(
             JobInfo.Builder(1, ComponentName(c, WatchJob::class.java))
@@ -68,6 +73,8 @@ object Keeper {
 
 class WatchJob : JobService() {
     override fun onStartJob(p: JobParameters?): Boolean {
+        if (Pause.active(this)) return false          // PayPay利用中は戻さない
+        if (Pause.pending(this)) { Pause.end(this); return false }   // 休止の途中で止められていた場合
         val on = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true)
         if (!on || Keeper.running() || !Keeper.canWrite(this)) return false
         val started = Keeper.revive(this) { jobFinished(p, false) }
@@ -81,5 +88,12 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent?) {
         // 起動直後はシステムが自然に立ち上げるので、見回りの予約だけ行う
         Keeper.schedule(c)
+        if (Pause.pending(c)) Pause.end(c)
+        if (i?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            val r = goAsync()
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (Keeper.running() || !Keeper.revive(c) { r.finish() }) r.finish()
+            }, 3000)
+        }
     }
 }

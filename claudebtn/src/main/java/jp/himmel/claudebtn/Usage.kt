@@ -21,7 +21,8 @@ import android.widget.Toast
 /**
  * ↑ボタンの上に「40% 週残94%」または「40% 残31分」を出す（長押しで切替）。
  * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信は無し。残り分の表示中だけ1分ごとに文字を書き換える。
- * 画面を開くのは表示をタップした時だけ。勝手に画面を切り替えることはしない（使用状況を自分で開いた時は読むだけ）。
+ * 更新は、表示をタップした時と、5分以上たった後に「Claudeを開いた時」「送信してキーボードが閉じた時」。
+ * 自動更新は直前の画面の写しで覆って行い、切り替わりを見せない。入力中・音声入力中・キーボード表示中は行わない。
  */
 class UsageBadge(private val svc: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
@@ -29,6 +30,10 @@ class UsageBadge(private val svc: AccessibilityService) {
     private val sp = svc.getSharedPreferences("usage2", Context.MODE_PRIVATE)
     private var view: TextView? = null
     private var reading = false
+    private var kb = false
+    private var cover: android.view.View? = null
+    private val uncover = Runnable { removeCover() }
+    private val auto = Runnable { autoRead() }
     private val tick = Runnable { render() }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), svc.resources.displayMetrics).toInt()
@@ -47,7 +52,8 @@ class UsageBadge(private val svc: AccessibilityService) {
     fun show() {
         if (!sp.getBoolean("on", true)) { hide(); return }
         val (sw, sh) = screen()
-        val w = dp(80); val h = dp(26)
+        val opened = view == null
+        val w = dp(if (ageText().isEmpty()) 80 else 112); val h = dp(26)
         val lp = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
@@ -66,10 +72,15 @@ class UsageBadge(private val svc: AccessibilityService) {
             try { wm.addView(v, lp); view = v } catch (_: Exception) {}
         } else try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
         if (!reading) { readScreen(); render() }
+        val k = keyboard()
+        if (opened) plan(1500) else if (kb && !k) plan(3000)
+        if (k) main.removeCallbacks(auto)
+        kb = k
     }
 
     fun hide() {
-        main.removeCallbacks(tick)
+        main.removeCallbacks(tick); main.removeCallbacks(auto)
+        if (!reading) removeCover()
         view?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         view = null
     }
@@ -84,20 +95,20 @@ class UsageBadge(private val svc: AccessibilityService) {
         val valid = pct >= 0 && now < reset
         v.text = when {
             reading -> "読取中…"
-            valid -> UsageParser.label(pct, sp.getInt("week", -1), reset, sp.getBoolean("known", false), mode, now)
+            valid -> UsageParser.label(pct, sp.getInt("week", -1), reset, sp.getBoolean("known", false), mode, now) + ageText()
             else -> "％を確認"
         }
         (v.background as? GradientDrawable)?.setColor(Color.parseColor(
             when { valid && pct >= 90 -> "#E0C0392B"; valid && pct >= 70 -> "#E0B9770E"; else -> "#CC5A4A44" }))
-        // 次に文字が変わる時だけ起きる（残り分：1分ごと／週残：リセット時刻のみ）
-        if (valid) main.postDelayed(tick, if (mode == 1) (reset - now - 1) % 60_000 + 50 else reset - now + 50)
+        // 表示中だけ1分ごとに文字（残り分・何分前）を書き換える
+        if (valid) main.postDelayed(tick, minOf(60_000L, reset - now + 50))
     }
 
     /** Claudeの「使用状況」画面が出ていれば値を保存して true */
     private fun readScreen(): Boolean {
         val now = System.currentTimeMillis()
         val r = UsageParser.parse(screenTexts(), now) ?: return false
-        sp.edit().putInt("pct", r.pct).putLong("reset", r.resetAt).putBoolean("known", r.resetKnown).putInt("week", r.week).apply()
+        sp.edit().putInt("pct", r.pct).putLong("reset", r.resetAt).putBoolean("known", r.resetKnown).putInt("week", r.week).putLong("at", now).putInt("fail", 0).apply()
         return true
     }
 
@@ -131,8 +142,87 @@ class UsageBadge(private val svc: AccessibilityService) {
             manual(); return
         }
         reading = true; render()
-        poll(System.currentTimeMillis() + 8000, fromSettings)
+        poll(System.currentTimeMillis() + 8000, fromSettings, false)
     }
+
+    private fun ageText() = UsageParser.age(sp.getLong("at", 0L), System.currentTimeMillis())
+
+    // ---------------- 自動更新（切り替わりを見せない） ----------------
+
+    private fun plan(delay: Long) { main.removeCallbacks(auto); if (due()) main.postDelayed(auto, delay) }
+
+    private fun due(): Boolean = Build.VERSION.SDK_INT >= 30 && sp.getBoolean("auto2", true) && sp.getInt("fail", 0) < 3 &&
+        System.currentTimeMillis() - maxOf(sp.getLong("at", 0L), sp.getLong("at_try", 0L)) >= 5 * 60_000
+
+    private fun keyboard(): Boolean = try {
+        svc.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    } catch (_: Exception) { false }
+
+    private fun recording(): Boolean = try {
+        svc.getSystemService(android.media.AudioManager::class.java).activeRecordingConfigurations.isNotEmpty()
+    } catch (_: Exception) { false }
+
+    private fun calm() = !reading && view != null && inClaude() && !typing() && !keyboard() && !recording()
+
+    private fun autoRead() {
+        if (!due() || !calm() || Build.VERSION.SDK_INT < 30) return
+        val fromSettings = UsageParser.isSettings(screenTexts())
+        try {
+            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    val bmp = android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
+                    r.hardwareBuffer.close()
+                    // 覆えない時は画面を切り替えない
+                    if (bmp == null || !calm() || !addCover(bmp)) return
+                    reading = true
+                    main.postDelayed({
+                        try {
+                            svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/usage"))
+                                .setPackage(ClaudeNavButtons.CLAUDE_PKG)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                            poll(System.currentTimeMillis() + 3500, fromSettings, true)
+                        } catch (e: Throwable) { reading = false; failed("open ${e.message}"); removeCover() }
+                    }, 150)
+                }
+                override fun onFailure(code: Int) { Diag.log(svc, "usage auto: screenshot failed $code") }
+            })
+        } catch (e: Throwable) { Diag.log(svc, "usage auto ERR ${e.message}") }
+    }
+
+    private fun failed(why: String) {
+        sp.edit().putInt("fail", sp.getInt("fail", 0) + 1).putLong("at_try", System.currentTimeMillis()).apply()
+        Diag.log(svc, "usage auto failed: $why")
+    }
+
+    private fun addCover(bmp: android.graphics.Bitmap): Boolean {
+        removeCover()
+        val (sw, sh) = screen()
+        val v = android.widget.ImageView(svc).apply {
+            setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.FIT_XY; isClickable = true
+        }
+        val lp = WindowManager.LayoutParams(sw, sh, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.OPAQUE).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            windowAnimations = 0
+        }
+        return try {
+            wm.addView(v, lp); cover = v
+            main.removeCallbacks(uncover); main.postDelayed(uncover, 7000)   // 何があっても7秒で外す
+            true
+        } catch (_: Exception) { false }
+    }
+
+    private fun removeCover() {
+        main.removeCallbacks(uncover)
+        cover?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        cover = null
+    }
+
+    private fun doneSoon() { if (cover != null) { main.removeCallbacks(uncover); main.postDelayed(uncover, 350) } }
 
     private fun inClaude() = try { svc.rootInActiveWindow?.packageName?.toString() == ClaudeNavButtons.CLAUDE_PKG } catch (_: Exception) { false }
 
@@ -141,15 +231,22 @@ class UsageBadge(private val svc: AccessibilityService) {
         f != null && f.isEditable && !f.isShowingHintText && !f.text.isNullOrBlank()
     } catch (_: Exception) { false }
 
-    private fun poll(until: Long, fromSettings: Boolean) {
+    private fun poll(until: Long, fromSettings: Boolean, hidden: Boolean) {
         main.postDelayed({
             when {
                 readScreen() -> {
                     reading = false; render()
                     svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                    if (!fromSettings) main.postDelayed({ leaveSettings() }, 450)
+                    if (!fromSettings) main.postDelayed({ leaveSettings() }, 450) else doneSoon()
                 }
-                System.currentTimeMillis() < until && view != null -> poll(until, fromSettings)
+                System.currentTimeMillis() < until && (view != null || hidden) -> poll(until, fromSettings, hidden)
+                hidden -> {
+                    reading = false; render(); failed("not found")
+                    // 使用状況の画面に居る時だけ戻る
+                    if (inClaude() && screenTexts().any { it.trim() == "使用状況" || it.trim() == "Usage" })
+                        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    main.postDelayed({ leaveSettings() }, 450)
+                }
                 else -> { reading = false; render(); Diag.log(svc, "usage screen not found"); manual() }
             }
         }, 120)
@@ -157,7 +254,7 @@ class UsageBadge(private val svc: AccessibilityService) {
 
     /** 「戻る」1回だと設定画面で止まることがあるので、もう1回戻す。アプリごと閉じた時は開き直す */
     private fun leaveSettings() {
-        if (!inClaude() || !UsageParser.isSettings(screenTexts())) return
+        if (!inClaude() || !UsageParser.isSettings(screenTexts())) { doneSoon(); return }
         Diag.log(svc, "usage: stopped at settings -> back again")
         svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         main.postDelayed({
@@ -165,6 +262,7 @@ class UsageBadge(private val svc: AccessibilityService) {
                 svc.packageManager.getLaunchIntentForPackage(ClaudeNavButtons.CLAUDE_PKG)?.let { svc.startActivity(it) }
                 Diag.log(svc, "usage: reopened Claude")
             } catch (e: Throwable) { Diag.log(svc, "usage reopen ERR ${e.message}") }
+            doneSoon()
         }, 600)
     }
 

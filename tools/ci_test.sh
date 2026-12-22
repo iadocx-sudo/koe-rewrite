@@ -1,0 +1,41 @@
+set -ex
+C=jp.himmel.claudebtn; K=jp.himmel.koerewrite; S=jp.himmel.siteblock; PP=jp.ne.paypay.android.app; CL=com.anthropic.claude
+en() { adb shell settings get secure enabled_accessibility_services; }
+curl -sfLO https://github.com/iadocx-sudo/koe-rewrite/releases/download/site-block-latest/site-block.apk
+adb install -r claude-button.apk; adb install -r koe-rewrite.apk; adb install -r site-block.apk
+adb install -r fakes/build/outputs/apk/claude/debug/fakes-claude-debug.apk
+adb install -r fakes/build/outputs/apk/paypay/debug/fakes-paypay-debug.apk
+for p in $C $S; do adb shell pm grant $p android.permission.WRITE_SECURE_SETTINGS; adb shell dumpsys deviceidle whitelist +$p; done
+adb shell appops set $C GET_USAGE_STATS allow
+adb shell settings put secure enabled_accessibility_services $C/$C.NavService:$K/$K.ScreenTextService:$S/$S.BlockService
+adb shell settings put secure accessibility_enabled 1
+sleep 6; adb logcat -c; mkdir -p shots
+echo "=== 1 icon route"
+adb shell am start -n $C/.PayPayActivity; sleep 5
+adb logcat -d -s Fake:I | grep "PAY OK"; if adb logcat -d -s Fake:I | grep RESTRICTED; then echo NG; exit 1; fi
+if en | grep himmel; then exit 1; fi
+adb exec-out screencap -p > shots/1pay.png
+sleep 25; if en | grep himmel; then echo NG; exit 1; fi
+adb shell am start -n $S/.MainActivity; sleep 4; if en | grep himmel   # サイトブロックを開いても戻さない; then echo NG; exit 1; fi
+adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 4
+adb shell input keyevent KEYCODE_HOME; sleep 32
+en | grep NavService | grep ScreenTextService | grep BlockService      # 離れたら3つとも復帰
+echo "=== 2 normal icon"
+adb logcat -c; adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 5
+if en | grep himmel; then echo NG; exit 1; fi
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 3
+adb logcat -d -s Fake:I | grep PAY; adb logcat -d -s Fake:I | tail -1 | grep "PAY OK"
+adb shell input keyevent KEYCODE_HOME; sleep 32; en | grep NavService
+echo "=== 3 usage"
+adb logcat -c; adb shell am start -n $CL/jp.himmel.fakes.Fake
+adb shell 'for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do screencap -p /data/local/tmp/f$i.png; done'
+sleep 3; adb exec-out screencap -p > shots/3after.png
+adb logcat -d -s Fake:I | tee u.txt; grep -q "PAGE usage" u.txt; tail -1 u.txt | grep "PAGE chat"
+for i in $(seq 0 19); do adb pull /data/local/tmp/f$i.png shots/f$i.png >/dev/null; convert shots/f$i.png -format "f$i %[pixel:p{600,1200}]\n" info: | tee -a px.txt; done
+if grep -iE "red|yellow|\(255,0,0|\(255,255,0" px.txt; then echo NG; exit 1; fi
+echo "=== 4 no repeat within 5min"
+adb logcat -c; adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 6
+if adb logcat -d -s Fake:I | grep "PAGE usage"; then echo NG; exit 1; fi
+adb shell am start -n $C/.MainActivity; sleep 3; adb exec-out screencap -p > shots/4main.png
+montage shots/1pay.png shots/f0.png shots/f8.png shots/3after.png shots/4main.png -tile 5x1 -geometry 360x+6+0 test-shots.png
+echo ALL_PASSED

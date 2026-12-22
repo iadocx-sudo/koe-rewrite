@@ -68,8 +68,16 @@ class MainActivity : Activity() {
         })
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
+        col.addView(head("PayPayを使うとき"))
+        col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。\nいつものPayPayアイコンから開いた場合も自動でOFFにしますが、制限画面が一度出ることがあります（ホームに戻って開き直せば使えます）。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
         col.addView(head("④ 5時間枠の使用率"))
-        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\n数字は最後に確認した時点のものです。勝手に画面が切り替わることはありません。ログイン不要・通信なし。70%で黄、90%で赤。"))
+        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\n前回の確認から5分以上たっていれば、Claudeを開いた時と送信後（キーボードを閉じた時）に自動で更新します。更新中は画面を約1〜2秒静止させ、切り替わりは見えません。10分以上前の数字には「○分前」と付きます。70%で黄、90%で赤。"))
+        col.addView(CheckBox(this).apply {
+            text = "使用率を自動で更新する"
+            val u = getSharedPreferences("usage2", MODE_PRIVATE)
+            isChecked = u.getBoolean("auto2", true)
+            setOnCheckedChangeListener { _, c -> u.edit().putBoolean("auto2", c).putInt("fail", 0).apply() }
+        })
         col.addView(CheckBox(this).apply {
             text = "使用率を表示する"
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
@@ -96,6 +104,7 @@ class MainActivity : Activity() {
         super.onResume()
         Keeper.schedule(this)
         showStatus()
+        if (Pause.pending(this)) Pause.end(this)
         if (Keeper.running()) return
         if (Keeper.canWrite(this)) {
             // 開いただけで自動再起動

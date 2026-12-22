@@ -43,8 +43,10 @@ class NavService : AccessibilityService() {
     private fun setWatchAll(all: Boolean) {
         if (all == watchingAll) return
         val info = serviceInfo ?: return
-        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        info.packageNames = if (all) null else arrayOf(ClaudeNavButtons.CLAUDE_PKG)
+        // 表示中はキーボードの開閉も知る（使用率の自動更新のきっかけ）
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            (if (all) AccessibilityEvent.TYPE_WINDOWS_CHANGED else 0)
+        info.packageNames = if (all) null else arrayOf(ClaudeNavButtons.CLAUDE_PKG, Pause.PAYPAY)
         info.notificationTimeout = 150
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         serviceInfo = info
@@ -109,6 +111,10 @@ class NavService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.packageName == Pause.PAYPAY && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            nav?.hide(); badge?.hide()
+            if (Pause.begin(this)) return
+        }
         if (event != null) try { kick() } catch (e: Throwable) { Diag.log(this, "ERR event: " + Diag.trace(e)) }
     }
 

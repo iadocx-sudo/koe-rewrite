@@ -50,6 +50,12 @@ object UsageParser {
         return listOf(listOf("設定", "請求", "使用状況", "プライバシー"), listOf("Settings", "Billing", "Usage", "Privacy")).any { t.containsAll(it) }
     }
 
+    /** 数字の古さ。10分未満は付けない */
+    fun age(at: Long, now: Long): String {
+        val m = (now - at) / 60_000
+        return if (at <= 0 || m < 10) "" else if (m < 60) " ${m}分前" else " ${m / 60}時間前"
+    }
+
     /** 表示文字。mode 0 = 週の残り％ / 1 = 回復までの残り分 */
     fun label(pct: Int, week: Int, resetAt: Long, resetKnown: Boolean, mode: Int, now: Long): String =
         if (mode == 0) "$pct% 週残" + (if (week >= 0) "${100 - week}%" else "?")
