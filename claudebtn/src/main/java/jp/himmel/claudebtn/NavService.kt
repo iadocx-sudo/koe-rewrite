@@ -27,10 +27,14 @@ class NavService : AccessibilityService() {
     private val updLate = Runnable { refresh() }
     private var watchingAll = false
 
+    private var badge: UsageBadge? = null
+
     private fun refresh() {
         val n = nav ?: return
         try {
             n.update()
+            val b = badge ?: UsageBadge(this).also { badge = it }
+            if (n.isShowing) b.show() else b.hide()
             setWatchAll(n.isShowing)
         } catch (e: Throwable) { Diag.log(this, "ERR refresh: " + Diag.trace(e)) }
     }
@@ -49,7 +53,7 @@ class NavService : AccessibilityService() {
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
-            if (i?.action == Intent.ACTION_SCREEN_OFF) { nav?.hide(); setWatchAll(false) } else kick()
+            if (i?.action == Intent.ACTION_SCREEN_OFF) { nav?.hide(); badge?.hide(); setWatchAll(false) } else kick()
         }
     }
 
@@ -114,6 +118,7 @@ class NavService : AccessibilityService() {
         Diag.log(this, "service destroyed")
         try { unregisterReceiver(screen) } catch (_: Exception) {}
         nav?.hide()
+        badge?.hide()
         instance = null
         super.onDestroy()
     }

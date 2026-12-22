@@ -68,6 +68,16 @@ class MainActivity : Activity() {
         })
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
+        col.addView(head("④ 5時間枠の使用率を表示（任意）"))
+        col.addView(note("claude.aiにメールアドレスでログインすると、Claudeアプリ表示中だけ右下（↑の上）に「5h 42%」のように表示します。取得はClaude表示中の2分ごとと、表示をタップした時だけなので電池への影響はごくわずかです。70%で黄、90%で赤。"))
+        col.addView(btn(if (UsageFetcher.loggedIn()) "ログイン済み（再ログイン）" else "claude.aiにログインする") {
+            startActivity(Intent(this, LoginActivity::class.java))
+        })
+        col.addView(btn("使用率表示をやめる（ログアウト）") {
+            UsageFetcher.logout(this)
+            android.widget.Toast.makeText(this, "ログアウトしました", android.widget.Toast.LENGTH_SHORT).show()
+        })
+
         col.addView(head("診断ログ（うまく動かない時はここをスクショ）"))
         logView = TextView(this).apply { textSize = 11f; setTextIsSelectable(true); setTextColor(Color.parseColor("#444444")) }
         col.addView(logView)
