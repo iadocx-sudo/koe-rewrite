@@ -47,7 +47,7 @@ jobs:
       - run: |
           echo ${{ github.run_number }} > version.txt
           which montage || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
-          montage shots/allowed.png shots/blocked.png shots/main.png shots/share.png shots/revived.png -tile 5x1 -geometry 360x+6+0 test-shots.png
+          montage shots/blocked.png shots/main.png shots/share.png shots/revived.png -tile 4x1 -geometry 360x+6+0 test-shots.png
       - uses: actions/upload-artifact@v4
         with:
           name: site-block
