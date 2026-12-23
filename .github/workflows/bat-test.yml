@@ -25,8 +25,9 @@ jobs:
             if ($n -ne $installs) { throw "NG $name installs $n" }
           }
           Case fresh @{} 'done' 2
-          Case deny1 @{deny=1} 'done' 3
-          Case manual @{deny=9; manual=1} 'done' 6
+          Case deny1 @{deny=1; slow=5} 'done' 3
+          Case secoff @{sec=2} 'done' 2
+          Case manual @{deny=9; manual=1} 'done' 2
           Case already @{siteblock=36; claudebtn=41} 'done' 0
-          Case fail @{deny=9} 'install_failed' 3
+          Case fail @{deny=9} 'install_failed' 1
           Write-Host BAT_ALL_PASSED

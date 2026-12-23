@@ -34,6 +34,12 @@ while ($true) {
   Start-Sleep 2
 }
 
+$told = $false
+while ((Adb shell 'input keyevent KEYCODE_WAKEUP') -match 'INJECT_EVENTS|SecurityException') {
+  if (!$told) { Write-Host '      スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をONにしてください。ONになるまで待ちます。' -ForegroundColor Yellow; $told = $true }
+  Start-Sleep 3
+}
+
 $apps = @(
   @{ n='サイトブロック'; p='jp.himmel.siteblock'; min=36; f='site-block.apk'; u='https://github.com/iadocx-sudo/koe-rewrite/releases/download/site-block-latest/site-block.apk' },
   @{ n='Claudeボタン';  p='jp.himmel.claudebtn'; min=38; f='claude-button.apk'; u='https://github.com/iadocx-sudo/koe-rewrite/releases/download/claude-button-latest/claude-button.apk' }
@@ -46,9 +52,13 @@ foreach ($a in $apps) {
     Write-Host '      スマホの画面を見て、確認が出たら10秒以内に「インストール」を押してください。' -ForegroundColor Yellow
     $null = Adb shell 'input keyevent KEYCODE_WAKEUP'
     Start-Sleep 3
+    $t0 = Get-Date
     $null = Adb install -r $a.f
     if ($code -eq 0) { break }
-    Write-Host '      入りませんでした。'
+    $sec = [int]((Get-Date) - $t0).TotalSeconds
+    "install refused after $sec sec" | Out-File $log -Append -Encoding utf8
+    Write-Host "      入りませんでした（$sec 秒で拒否）。"
+    if ($sec -lt 3) { break }   # 確認画面を出さずに拒否された。繰り返しても同じなのでスマホ側の導入に切り替える
   }
   if ((Ver $a.p) -lt $a.min) {
     Write-Host '      スマホ側でダウンロード画面を開きました。スマホで開いてインストールしてください。待っています...' -ForegroundColor Yellow
@@ -65,11 +75,11 @@ foreach ($a in $apps) {
 }
 
 Write-Host ''
-Write-Host '[3/3] 設定とテスト中です。1分ほどスマホに触らないでください。'
+Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。2分ほどスマホに触らないでください。'
 $null = Adb push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh
 $r = Adb shell 'sh /data/local/tmp/siteblock_setup.sh'
 $null = Adb pull /data/local/tmp/siteblock result
 $null = Adb shell 'rm -r /data/local/tmp/siteblock /data/local/tmp/siteblock_setup.sh'
 'done' | Out-File $log -Append -Encoding utf8
-if ($r -match 'RESULT=OK') { Write-Host '終わりました。ブロックの動作も確認できました。' -ForegroundColor Green }
+if ($r -match 'RESULT=OK' -and $r -notmatch '=NG') { Write-Host '終わりました。動作テストもすべて合格です。' -ForegroundColor Green }
 else { Write-Host '設定は終わりましたが、テスト結果の確認が必要です。Claudeに「終わった」と送ってください。' -ForegroundColor Yellow }

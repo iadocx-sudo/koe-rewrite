@@ -3,6 +3,11 @@ P=jp.himmel.siteblock
 S=$P/$P.BlockService
 D=/data/local/tmp/siteblock
 mkdir -p $D
+# ロック中なら解除を待つ（最大60秒）
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  dumpsys window | grep -qE "mDreamingLockscreen=true|isKeyguardShowing=true" || break; sleep 3
+done
+en() { settings get secure enabled_accessibility_services; }
 echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.release)"
 dumpsys package $P | grep -m1 versionName
 pm grant $P android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
@@ -28,6 +33,31 @@ if pm path $C >/dev/null 2>&1; then
   appops set $C ACCESS_RESTRICTED_SETTINGS allow; echo "restricted_ok=$?"
   appops set $C 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
   dumpsys deviceidle whitelist +$C >/dev/null 2>&1; echo "battery_exempt=$?"
+fi
+# こえリライト：入っていれば補助をONにそろえる
+K=jp.himmel.koerewrite
+pm path $K >/dev/null 2>&1 && appops set $K ACCESS_RESTRICTED_SETTINGS allow
+for s in $C/$C.NavService $K/$K.ScreenTextService; do
+  p=${s%%/*}
+  if pm path $p >/dev/null 2>&1; then
+    case "$(en)" in *$p/*) ;; *) settings put secure enabled_accessibility_services "$(en):$s" ;; esac
+  fi
+done
+sleep 2
+echo "enabled_all=$(en)"
+# PayPay：開いている間は3つともOFF、離れたら戻ること（画面の撮影や支払い操作はしない）
+PP=jp.ne.paypay.android.app
+if pm path $C >/dev/null 2>&1 && pm path $PP >/dev/null 2>&1; then
+  echo "--- paypay"
+  before=$(en | tr ':' '\n' | grep -c "^jp.himmel")
+  am start -n $C/.PayPayActivity >/dev/null
+  sleep 9
+  echo "focus=$(dumpsys window | grep -m1 mCurrentFocus)"
+  en | grep -q "jp.himmel" && echo "PAYPAY_OFF=NG" || echo "PAYPAY_OFF=OK"
+  input keyevent KEYCODE_HOME
+  sleep 32
+  after=$(en | tr ':' '\n' | grep -c "^jp.himmel")
+  [ "$before" = "$after" ] && echo "PAYPAY_BACK=OK ($after)" || echo "PAYPAY_BACK=NG ($before->$after)"
 fi
 echo "--- opera"
 pm list packages | grep -i opera
