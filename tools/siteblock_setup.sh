@@ -21,6 +21,7 @@ for p in $P $C $K; do
   pm grant $p android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1
   dumpsys package $p 2>/dev/null | grep -m1 -o "WRITE_SECURE_SETTINGS: granted=[a-z]*"
 done
+echo "claude_app=$(dumpsys package com.anthropic.claude 2>/dev/null | grep -m1 -o "versionName=.*")"
 echo "enabled_before=$(en)"
 # サイトブロックの補助：まず直接、だめならClaudeボタンに任せる
 if ! en | grep -q "$P/"; then settings put secure enabled_accessibility_services "$(en | grep -v null):$P/$P.BlockService" 2>/dev/null; fi
