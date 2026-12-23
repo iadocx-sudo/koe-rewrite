@@ -19,8 +19,9 @@ jobs:
         with: { gradle-version: "8.9" }
       - name: Build
         run: |
-          gradle :app:assembleRelease --no-daemon --stacktrace
+          gradle :app:assembleRelease :fakeclaude:assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk silent-camera.apk
+          ls -la silent-camera.apk
           echo ${{ github.run_number }} > version.txt
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -33,7 +34,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -memory 3072 -no-boot-anim -camera-back emulated -camera-front emulated
           script: bash tools/ci_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -43,6 +44,17 @@ jobs:
             shots
             *.txt
             u.xml
+      - uses: softprops/action-gh-release@v2
+        if: always()
+        with:
+          tag_name: silent-camera-test
+          name: 無音カメラ（試験の画面・開発用）
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          overwrite_files: true
+          files: |
+            test-shots.png
+            test-shots2.png
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: silentcam-v${{ github.run_number }}

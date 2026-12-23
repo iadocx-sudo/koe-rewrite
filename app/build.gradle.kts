@@ -13,7 +13,8 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = runNumber
-        versionName = "1.0.$runNumber"
+        versionName = "2.0.$runNumber"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64は試験用
     }
     signingConfigs {
         create("rel") {
@@ -39,4 +40,10 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$cx")
     implementation("androidx.camera:camera-lifecycle:$cx")
     implementation("androidx.camera:camera-view:$cx")
+    implementation("androidx.camera:camera-video:$cx")
+    implementation("androidx.camera:camera-extensions:$cx")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("com.google.zxing:core:3.5.3")
 }
