@@ -82,11 +82,23 @@ foreach ($a in $apps) {
 
 Write-Host ''
 WaitPhone
-Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。4分ほどスマホに触らないでください。'
+Write-Host '[3/3] 設定とテスト中です。途中でPayPay・Claude・Operaが自動で開きます（支払い操作はしません）。5分ほどスマホに触らないでください。'
 $null = Adb push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh
 $r = Adb shell 'sh /data/local/tmp/siteblock_setup.sh'
 $null = Adb pull /data/local/tmp/siteblock result
 $null = Adb shell 'rm -r /data/local/tmp/siteblock /data/local/tmp/siteblock_setup.sh'
+# Claudeの画面は、下の端（ボタンと使用率）だけ残して元の画像は消す
+$pic = Get-ChildItem result -Recurse -Filter claude.png -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($pic) {
+  Add-Type -AssemblyName System.Drawing
+  $img = [Drawing.Image]::FromFile($pic.FullName)
+  $y = [int]($img.Height * 0.86)
+  $bmp = New-Object Drawing.Bitmap $img.Width, ($img.Height - $y)
+  $g = [Drawing.Graphics]::FromImage($bmp)
+  $g.DrawImage($img, 0, -$y, $img.Width, $img.Height)
+  $g.Dispose(); $img.Dispose(); Remove-Item $pic.FullName
+  $bmp.Save((Join-Path $here 'claude_bottom.png')); $bmp.Dispose()
+}
 'done' | Out-File $log -Append -Encoding utf8
 if ($r -match 'RESULT=OK' -and $r -notmatch '=NG') { Write-Host '終わりました。動作テストもすべて合格です。' -ForegroundColor Green }
 else { Write-Host '設定は終わりましたが、テスト結果の確認が必要です。Claudeに「終わった」と送ってください。' -ForegroundColor Yellow }

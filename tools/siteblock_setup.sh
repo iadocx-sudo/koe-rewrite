@@ -55,6 +55,27 @@ if pm path $C >/dev/null 2>&1 && pm path $PP >/dev/null 2>&1; then
   echo "after_paypay=$(en)"
 fi
 
+# 更新後のClaudeアプリで、☰・↑・使用率の目印が変わっていないか。
+# ボタンの名前と使用状況の行だけを記録し、チャットの本文は記録しない
+CL=com.anthropic.claude
+if pm path $CL >/dev/null 2>&1; then
+  echo "--- claude"
+  am start -n $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $CL | tail -1) >/dev/null
+  sleep 10
+  echo "focus=$(focus)"
+  screencap -p $D/claude.png
+  uiautomator dump /data/local/tmp/cl.xml >/dev/null 2>&1
+  echo "buttons:"
+  tr '>' '\n' < /data/local/tmp/cl.xml | grep -oE 'content-desc="[^"]{1,16}".*' | sed -E 's/.*content-desc="([^"]*)".*clickable="([a-z]*)".*bounds="([^"]*)".*/\1 | click=\2 | \3/' | sort -u | head -40
+  echo "edit=$(tr '>' '\n' < /data/local/tmp/cl.xml | grep -c 'EditText')"
+  am start -a android.intent.action.VIEW -d https://claude.ai/settings/usage -p $CL >/dev/null; sleep 6
+  uiautomator dump /data/local/tmp/cl.xml >/dev/null 2>&1
+  echo "usage:"
+  tr '>' '\n' < /data/local/tmp/cl.xml | grep -oE '(text|content-desc)="[^"]+"' | grep -E "セッション|使用済み|リセット|週間|モデル|使用状況|session|used|Resets|Weekly|Usage" | head -20
+  rm -f /data/local/tmp/cl.xml
+  home; sleep 2
+fi
+
 echo "--- selfupdate"
 for p in $P $C; do
   pm path $p >/dev/null 2>&1 || continue

@@ -3,6 +3,8 @@ name: Build SiteBlock APK
 on:
   push:
     branches: [site-block]
+    # PC用の道具だけの変更では、アプリの版を上げない
+    paths-ignore: ['tools/siteblock_setup.*', 'tools/test/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:
