@@ -14,6 +14,6 @@ class P { static int Main(string[] a) {
   if (c.StartsWith("install")) {
     int d = get("deny"); if (d > 0) { set("deny", d - 1); System.Threading.Thread.Sleep(get("slow") * 1000); Console.Error.WriteLine("Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]"); return 1; }
     set(c.Contains("site-block") ? "siteblock" : "claudebtn", c.Contains("site-block") ? 36 : 52); Console.WriteLine("Success"); return 0; }
-  if (c.Contains("am start") && get("manual") == 1) { set(c.Contains("site-block") ? "siteblock" : "claudebtn", 40); return 0; }
+  if (c.Contains("am start") && get("manual") == 1) { set(c.Contains("site-block") ? "siteblock" : "claudebtn", 99); return 0; }
   if (c.Contains("siteblock_setup.sh") && c.StartsWith("shell sh")) Console.WriteLine("RESULT=OK");
   return 0; } }
