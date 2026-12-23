@@ -1,0 +1,24 @@
+name: Silent Camera PC setup test
+on:
+  push:
+    branches: [silent-camera]
+    paths: ['tools/camera_setup.*', 'tools/test/**', '.github/workflows/silent-camera-bat-test.yml']
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $w = "$env:RUNNER_TEMP\DL"; mkdir "$w\platform-tools","$w\siteblock" | Out-Null
+          Add-Type -TypeDefinition (Get-Content tools/test/FakeAdb.cs -Raw -Encoding UTF8) -OutputAssembly "$w\platform-tools\adb.exe" -OutputType ConsoleApplication
+          copy tools\camera_setup.* "$w\siteblock\"
+          foreach ($c in @(@('ok','RESULT=OK LOCK=True','none'),@('pick','RESULT=OK LOCK=True','none'),@('ng','RESULT=NG restored=launch_camera','launch_camera'),@('old','RESULT=OK','none'),@('secoff','RESULT=OK','none'))) {
+            $d = "$env:RUNNER_TEMP\s_$($c[0])"; mkdir $d | Out-Null; $env:FA_DIR = $d; $env:FA_CASE = $c[0]
+            cmd /c "`"$w\siteblock\camera_setup.bat`" < nul"
+            $log = Get-Content "$w\siteblock\camera_log.txt" -Raw -Encoding UTF8
+            $dc = Get-Content "$d\dc" -Raw
+            Write-Host "CASE $($c[0]) dc=$dc"
+            if ($log -notmatch $c[1] -or $dc.Trim() -ne $c[2]) { Write-Host $log; throw "NG $($c[0])" }
+          }
+          Write-Host ALL_PASSED
