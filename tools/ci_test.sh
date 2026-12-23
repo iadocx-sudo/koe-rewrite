@@ -44,4 +44,9 @@ X=$((W - 44*D/160)); for up in 47 71; do Y=$((H - up*D/160)); adb shell input sw
 adb exec-out screencap -p > shots/5time.png
 for n in week time; do convert shots/5$n.png -gravity SouthEast -crop $((130*D/160))x$((130*D/160))+0+0 +repage -resize 360x shots/c$n.png; done
 montage shots/1pay.png shots/f0.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png -tile 7x1 -geometry 360x+6+0 test-shots.png
+echo "=== 6 PC setup script"
+curl -sfL -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/iadocx-sudo/koe-rewrite/contents/tools/siteblock_setup.sh?ref=site-block" -o s.sh
+adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService
+adb push s.sh /data/local/tmp/s.sh; adb shell sh /data/local/tmp/s.sh | tee setup.txt
+grep -q "PAYPAY_OFF=OK" setup.txt; grep -q "PAYPAY_BACK=OK (3)" setup.txt
 echo ALL_PASSED
