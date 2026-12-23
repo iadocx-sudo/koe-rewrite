@@ -113,6 +113,15 @@ class NavService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.packageName == Pause.PAYPAY && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             nav?.hide(); badge?.hide()
+            if (Keeper.canWrite(this) && !Pause.pending(this)) {
+                try {
+                    startActivity(Intent(this, PayPayActivity::class.java).putExtra(PayPayActivity.EXTRA_OVER, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                } catch (e: Throwable) { Diag.log(this, "ERR over: " + Diag.trace(e)) }
+                // 上の画面が出せなかった場合でもOFFにはする
+                main.postDelayed({ if (!Pause.pending(this)) Pause.begin(this) }, 600)
+                return
+            }
             if (Pause.begin(this)) return
         }
         if (event != null) try { kick() } catch (e: Throwable) { Diag.log(this, "ERR event: " + Diag.trace(e)) }

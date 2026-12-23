@@ -29,6 +29,25 @@ object Keeper {
         (Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
             .split(':').filter { it.isNotBlank() }.toMutableList()
 
+    private const val SITE = "jp.himmel.siteblock/jp.himmel.siteblock.BlockService"
+
+    /** サイトブロックの補助が切れていたらONにする（PCのセキュリティ設定なしで済む）。設定でOFFにできる */
+    fun ensureSiteBlock(c: Context): Boolean {
+        if (!canWrite(c) || Pause.active(c) || Pause.pending(c)) return false
+        if (!c.getSharedPreferences("cb", Context.MODE_PRIVATE).getBoolean("site", true)) return false
+        return try {
+            c.packageManager.getPackageInfo("jp.himmel.siteblock", 0)
+            val l = list(c)
+            if (l.none { it.startsWith("jp.himmel.siteblock/") }) {
+                l.add(SITE)
+                Settings.Secure.putString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, l.joinToString(":"))
+                Settings.Secure.putInt(c.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                Diag.log(c, "siteblock on")
+            }
+            true
+        } catch (_: Throwable) { false }
+    }
+
     /** 設定から一度外して入れ直す＝システムに再起動させる。done は約1秒後に呼ばれる */
     fun revive(c: Context, done: (() -> Unit)? = null): Boolean {
         if (!canWrite(c)) return false
@@ -75,6 +94,7 @@ class WatchJob : JobService() {
     override fun onStartJob(p: JobParameters?): Boolean {
         if (Pause.active(this)) return false          // PayPay利用中は戻さない
         if (Pause.pending(this)) { Pause.end(this); return false }   // 休止の途中で止められていた場合
+        Keeper.ensureSiteBlock(this)
         val on = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true)
         if (!on || Keeper.running() || !Keeper.canWrite(this)) return false
         val started = Keeper.revive(this) { jobFinished(p, false) }

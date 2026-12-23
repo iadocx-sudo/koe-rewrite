@@ -39,13 +39,19 @@ class MainActivity : Activity() {
         // バージョンと更新
         val ver = note("")
         val showVer = { ver.text = "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName +
-            (if (packageManager.canRequestPackageInstalls()) "（自動更新：ON）" else "（自動更新：OFF → 下のボタンで許可）") }
+            (if (packageManager.canRequestPackageInstalls()) "（自動更新：" + (if (getSharedPreferences("upd", MODE_PRIVATE).getBoolean("refused", false)) "端末に断られました。下のボタンで更新" else "ON") + "）" else "（自動更新：OFF → 下のボタンで許可）") }
         showVer(); refreshVersion = showVer
         col.addView(ver)
         col.addView(btn("更新を確認／自動更新を許可") {
             if (!packageManager.canRequestPackageInstalls()) {
                 startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             } else {
+                if (getSharedPreferences("upd", MODE_PRIVATE).getBoolean("refused", false)) {
+                    // この端末が自動の入れ替えを断る場合は、いつものダウンロードで更新する
+                    getSharedPreferences("upd", MODE_PRIVATE).edit().remove("refused").apply()
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.BASE + "claude-button.apk")))
+                    return@btn
+                }
                 ver.text = "確認中…"
                 Thread { val r = Updater.run(applicationContext); runOnUiThread { showVer(); ver.append("\n$r") } }.start()
             }
@@ -84,7 +90,13 @@ class MainActivity : Activity() {
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
         col.addView(head("PayPayを使うとき"))
-        col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。\nいつものPayPayアイコンから開いた場合も自動でOFFにしますが、制限画面が一度出ることがあります（ホームに戻って開き直せば使えます）。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
+        col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。\nいつものPayPayアイコンから開いた場合も、一瞬待つだけで同じように使えます。PayPayを使っている間、ボタンが消えるのは正常です。手でONに戻す必要はありません。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
+        col.addView(CheckBox(this).apply {
+            text = "サイトブロックの補助が切れていたら自動でONにする"
+            val u = getSharedPreferences("cb", MODE_PRIVATE)
+            isChecked = u.getBoolean("site", true)
+            setOnCheckedChangeListener { _, c -> u.edit().putBoolean("site", c).apply() }
+        })
         col.addView(head("④ 5時間枠の使用率"))
         col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週も表示：「40% 週6%」（どちらも使った割合）\n・回復まで：「40% 残り1時25分」\n前回の確認から5分以上たっていれば、Claudeを開いた時と送信後（キーボードを閉じた時）に自動で更新します。更新中は画面を約1〜2秒静止させ、切り替わりは見えません。10分以上前の数字には「○分前」と付きます。70%で黄、90%で赤。"))
         col.addView(CheckBox(this).apply {
@@ -121,6 +133,7 @@ class MainActivity : Activity() {
         Keeper.schedule(this)
         showStatus()
         if (Pause.pending(this)) Pause.end(this)
+        Keeper.ensureSiteBlock(this)
         if (Keeper.running()) return
         if (Keeper.canWrite(this)) {
             // 開いただけで自動再起動

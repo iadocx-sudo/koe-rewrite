@@ -50,6 +50,7 @@ object Pause {
                 sp(c).edit().putString("list", (saved(c) + mine).distinct().joinToString(":")).commit()
                 Settings.Secure.putString(c.contentResolver, ENABLED, (now - mine.toSet()).joinToString(":"))
             }
+            guard(c)
             Diag.log(c, "pause for PayPay: ${mine.size}")
             true
         } catch (e: Throwable) { Diag.log(c, "ERR pause: " + Diag.trace(e)); false }
@@ -65,8 +66,31 @@ object Pause {
             sp(c).edit().remove("list").commit()
             Settings.Global.putLong(c.contentResolver, FLAG, 0L)
             Diag.log(c, "resume after PayPay: ${back.size}")
+            c.getSystemService(android.app.AlarmManager::class.java).cancel(alarm(c))
+            if (back.isNotEmpty()) try {
+                Toast.makeText(c.applicationContext, "PayPayを離れたので、ボタンを再開しました", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {}
         } catch (e: Throwable) { Diag.log(c, "ERR resume: " + Diag.trace(e)) }
         c.stopService(Intent(c, PauseService::class.java))
+    }
+
+    private fun alarm(c: Context) = android.app.PendingIntent.getBroadcast(
+        c, 7, Intent(c, PauseCheck::class.java), android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+
+    /** 見張り役が端末に止められても、必ず元に戻すための予備（3分ごと、休止中だけ） */
+    fun guard(c: Context) {
+        c.getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(
+            android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 180_000, alarm(c))
+    }
+
+    /** いま前面がPayPayか（直近1時間の記録から判断） */
+    fun payInFront(c: Context): Boolean {
+        if (!canSeeApps(c)) return false
+        val now = System.currentTimeMillis()
+        val ev = c.getSystemService(UsageStatsManager::class.java).queryEvents(now - 3600_000, now) ?: return false
+        val e = UsageEvents.Event(); var pkg = ""
+        while (ev.hasNextEvent()) { ev.getNextEvent(e); if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) pkg = e.packageName }
+        return pkg == PAYPAY
     }
 
     fun canSeeApps(c: Context): Boolean = try {
@@ -75,8 +99,16 @@ object Pause {
     } catch (_: Throwable) { false }
 }
 
+class PauseCheck : android.content.BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent?) {
+        if (!Pause.pending(c)) return
+        if (PauseService.alive || Pause.payInFront(c)) { Pause.touch(c); Pause.guard(c) } else Pause.end(c)
+    }
+}
+
 /** PayPay利用中だけ動く。離れて20秒たったら元に戻す（銀行アプリ等への一時的な移動で戻さないため） */
 class PauseService : Service() {
+    companion object { @Volatile var alive = false }
     private val h = Handler(Looper.getMainLooper())
     private var from = 0L
     private var seen = false
@@ -92,6 +124,7 @@ class PauseService : Service() {
             .setContentTitle("PayPay利用中：ボタンを休止しています").setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(2, n)
+        alive = true
         from = System.currentTimeMillis() - 5000
         leftAt = 0L; seen = false; front = false
         h.removeCallbacks(tick); h.postDelayed(tick, 2000)
@@ -128,20 +161,34 @@ class PauseService : Service() {
         }
     }
 
-    override fun onDestroy() { h.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { alive = false; h.removeCallbacksAndMessages(null); super.onDestroy() }
 }
 
-/** ホーム画面用アイコン：先に補助をOFFにしてからPayPayを開く（制限画面を経由しない） */
+/**
+ * 補助をOFFにしてからPayPayを見せる。
+ * ・ホーム画面の「PayPayを開く」から：OFFにして、PayPayを起動する
+ * ・普段のPayPayアイコンから（EXTRA_OVER）：開いたPayPayの上に一瞬かぶさり、OFFにしてから退く。
+ *   PayPayは「戻ってきた」と認識して確認し直すので、制限画面が残らない。開いていた画面（支払いなど）も保つ
+ */
 class PayPayActivity : Activity() {
+    companion object { const val EXTRA_OVER = "over" }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        val over = intent.getBooleanExtra(EXTRA_OVER, false)
+        setContentView(android.widget.TextView(this).apply {
+            text = "PayPayを開いています…\n（ボタン類は自動で休止します）"
+            textSize = 16f; gravity = android.view.Gravity.CENTER
+            setTextColor(0xFF444444.toInt()); setBackgroundColor(0xFFFFFFFF.toInt())
+        })
         val go = packageManager.getLaunchIntentForPackage(Pause.PAYPAY)
         if (go == null) { toast("PayPayが見つかりません"); finish(); return }
         if (!Pause.begin(this)) toast("PCでの初回設定がまだのため、補助をOFFにできませんでした")
         Handler(Looper.getMainLooper()).postDelayed({
-            try { startActivity(go) } catch (_: Exception) {}
+            if (!over) try { startActivity(go) } catch (_: Exception) {}
             finish()
-        }, 700)
+            if (over) overridePendingTransition(0, 0)
+        }, if (over) 1300 else 700)
     }
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 }

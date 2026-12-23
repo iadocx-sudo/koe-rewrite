@@ -23,9 +23,13 @@ en | grep NavService | grep ScreenTextService | grep BlockService      # 離れ�
 echo "=== 2 normal icon"
 adb logcat -c; adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 5
 if en | grep himmel; then echo NG; exit 1; fi
-adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 3
+adb exec-out screencap -p > shots/2normal.png   # 開き直さなくても、そのまま使える
 adb logcat -d -s Fake:I | grep PAY; adb logcat -d -s Fake:I | tail -1 | grep "PAY OK"
 adb shell input keyevent KEYCODE_HOME; sleep 32; en | grep NavService
+echo "=== 2b siteblock auto on (USBのセキュリティ設定なしの経路)"
+adb shell settings put secure enabled_accessibility_services $C/$C.NavService:$K/$K.ScreenTextService; sleep 3
+adb shell am start -n $C/.MainActivity; sleep 4; en | grep BlockService | grep NavService | grep ScreenTextService
+adb shell input keyevent KEYCODE_HOME; sleep 2
 echo "=== 3 usage"
 adb logcat -c; adb shell am start -n $CL/jp.himmel.fakes.Fake
 adb shell 'for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do screencap -p /data/local/tmp/f$i.png; done'
@@ -47,10 +51,10 @@ echo "=== 6 self update screens"
 for p in $C $K; do adb shell appops set $p REQUEST_INSTALL_PACKAGES allow; adb shell dumpsys jobscheduler | grep "$p/.UpdateJob"; done
 adb shell am start -n $K/.SettingsActivity; sleep 3; adb exec-out screencap -p > shots/6koe.png
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep "自動更新：ON"
-montage shots/1pay.png shots/f0.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 8x1 -geometry 360x+6+0 test-shots.png
+montage shots/1pay.png shots/2normal.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 8x1 -geometry 360x+6+0 test-shots.png
 echo "=== 6 PC setup script"
 curl -sfL -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/iadocx-sudo/koe-rewrite/contents/tools/siteblock_setup.sh?ref=site-block" -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService
 adb push s.sh /data/local/tmp/s.sh; adb shell sh /data/local/tmp/s.sh | tee setup.txt
-grep -q "PAYPAY_OFF=OK" setup.txt; grep -q "PAYPAY_BACK=OK (3)" setup.txt
+grep -q "PAYPAY_OFF=OK" setup.txt; grep -q "PAYPAY_BACK=OK (3)" setup.txt; grep -q "PAYPAY_ICON=OK" setup.txt
 echo ALL_PASSED

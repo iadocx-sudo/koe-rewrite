@@ -15,7 +15,7 @@ import kotlin.concurrent.thread
 
 /** 1日1回、GitHubに新しい版があれば自分で入れ替える（署名が違うものはAndroidが拒否する） */
 object Updater {
-    private const val BASE = "https://github.com/iadocx-sudo/koe-rewrite/releases/download/claude-button-latest/"
+    const val BASE = "https://github.com/iadocx-sudo/koe-rewrite/releases/download/claude-button-latest/"
 
     private fun open(name: String) = (URL(BASE + name).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000; readTimeout = 30_000; useCaches = false
@@ -58,6 +58,8 @@ class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         Log.i("ClaudeBtn", "install status=$st ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+        c.getSharedPreferences("upd", Context.MODE_PRIVATE).edit().putBoolean("refused",
+            st != PackageInstaller.STATUS_SUCCESS && st != PackageInstaller.STATUS_PENDING_USER_ACTION).apply()
         if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
