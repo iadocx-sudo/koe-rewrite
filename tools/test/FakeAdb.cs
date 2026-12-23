@@ -13,7 +13,7 @@ class P { static int Main(string[] a) {
   if (c.Contains("KEYCODE_WAKEUP") && get("sec") > 0) { set("sec", get("sec") - 1); Console.Error.WriteLine("java.lang.SecurityException: Injecting input events requires the caller to have the INJECT_EVENTS permission."); return 1; }
   if (c.StartsWith("install")) {
     int d = get("deny"); if (d > 0) { set("deny", d - 1); System.Threading.Thread.Sleep(get("slow") * 1000); Console.Error.WriteLine("Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]"); return 1; }
-    set(c.Contains("site-block") ? "siteblock" : "claudebtn", c.Contains("site-block") ? 36 : 52); Console.WriteLine("Success"); return 0; }
+    set(c.Contains("site-block") ? "siteblock" : "claudebtn", c.Contains("site-block") ? 99 : 99); Console.WriteLine("Success"); return 0; }
   if (c.Contains("am start") && get("manual") == 1) { set(c.Contains("site-block") ? "siteblock" : "claudebtn", 99); return 0; }
   if (c.StartsWith("pull")) { Directory.CreateDirectory("result"); File.WriteAllBytes("result\\claude.png", Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAIAAAA7jDsBAAAAGElEQVR4XmP8z4APMOGVHZXGDkZDDSsAAJuPASd9qA7RAAAAAElFTkSuQmCC")); return 0; }
   if (c.Contains("siteblock_setup.sh") && c.StartsWith("shell sh")) Console.WriteLine("RESULT=OK");

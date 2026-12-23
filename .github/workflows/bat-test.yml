@@ -28,7 +28,7 @@ jobs:
           Case deny1 @{deny=1; slow=5} 'done' 3
           Case secoff @{sec=2} 'done' 2
           Case manual @{deny=9; manual=1} 'done' 2
-          Case already @{siteblock=36; claudebtn=60} 'done' 0
+          Case already @{siteblock=99; claudebtn=99} 'done' 0
           Case fail @{deny=9} 'install_failed' 1
           if (!(Test-Path "$w\siteblock\claude_bottom.png") -or (Test-Path "$w\siteblock\result\claude.png")) { throw 'NG crop' }
           Write-Host BAT_ALL_PASSED
