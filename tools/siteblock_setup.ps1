@@ -40,6 +40,9 @@ while ((Adb shell 'input keyevent KEYCODE_WAKEUP') -match 'INJECT_EVENTS|Securit
   Start-Sleep 3
 }
 
+# 参考記録：USB経由インストール等の実際の状態と、警告の秒数に関わる設定の有無
+$null = Adb shell "getprop | grep -iE 'adbin|hyper.*version|miui.*version'; settings list global | grep -iE 'adb|install|countdown|intercept'; settings list secure | grep -iE 'install|countdown|intercept'"
+
 $apps = @(
   @{ n='サイトブロック'; p='jp.himmel.siteblock'; min=36; f='site-block.apk'; u='https://github.com/iadocx-sudo/koe-rewrite/releases/download/site-block-latest/site-block.apk' },
   @{ n='Claudeボタン';  p='jp.himmel.claudebtn'; min=38; f='claude-button.apk'; u='https://github.com/iadocx-sudo/koe-rewrite/releases/download/claude-button-latest/claude-button.apk' }
