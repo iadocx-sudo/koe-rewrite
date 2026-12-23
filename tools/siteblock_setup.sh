@@ -87,6 +87,16 @@ uiautomator dump $D/ui.xml >/dev/null 2>&1
 echo "--- url bar"
 tr '>' '\n' < $D/ui.xml | grep "example.org" | head -5
 input keyevent KEYCODE_HOME
+# 自動更新が実機で働くか：更新確認をその場で1回動かす
+echo "--- selfupdate"
+for p in $P $C; do
+  pm path $p >/dev/null 2>&1 || continue
+  v1=$(dumpsys package $p | grep -m1 -o "versionCode=[0-9]*")
+  cmd jobscheduler run -f $p 2
+  sleep 25
+  echo "$p $v1 -> $(dumpsys package $p | grep -m1 -o "versionCode=[0-9]*")"
+done
+logcat -d -s SiteBlock:I ClaudeBtn:I | grep -E "install status|update" | tail -4
 sleep 3
 am start -n $P/.MainActivity >/dev/null
 sleep 3

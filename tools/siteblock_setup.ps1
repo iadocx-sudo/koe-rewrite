@@ -75,7 +75,7 @@ foreach ($a in $apps) {
 }
 
 Write-Host ''
-Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。2分ほどスマホに触らないでください。'
+Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。3分ほどスマホに触らないでください。'
 $null = Adb push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh
 $r = Adb shell 'sh /data/local/tmp/siteblock_setup.sh'
 $null = Adb pull /data/local/tmp/siteblock result
