@@ -13,12 +13,15 @@ jobs:
           $w = "$env:RUNNER_TEMP\DL"; mkdir "$w\platform-tools","$w\siteblock" | Out-Null
           Add-Type -TypeDefinition (Get-Content tools/test/FakeAdb.cs -Raw -Encoding UTF8) -OutputAssembly "$w\platform-tools\adb.exe" -OutputType ConsoleApplication
           copy tools\camera_setup.* "$w\siteblock\"
-          foreach ($c in @(@('ok','RESULT=OK LOCK=True','none'),@('pick','RESULT=OK LOCK=True','none'),@('ng','RESULT=NG restored=launch_camera','launch_camera'),@('old','RESULT=OK','none'),@('secoff','RESULT=OK','none'))) {
+          $env:SB_WAIT = '12'
+          $others = 'jp.himmel.claudebtn/.NavService:jp.himmel.siteblock/.BlockService'
+          $me = ':jp.himmel.silentcamera/jp.himmel.silentcamera.PowerButton'
+          foreach ($c in @(@('ok','RESULT=OK on=True off=True','google_pay',"$others$me"),@('old','RESULT=OK on=True off=True','google_pay',"$others$me"),@('secoff','RESULT=OK on=True','google_pay',"$others$me"),@('nooff','RESULT=OK on=True off=False','google_pay',"$others$me"),@('nopress','RESULT=NG press restored=launch_camera','launch_camera',$others),@('noinst','RESULT=NG install restored=launch_camera','launch_camera',$others))) {
             $d = "$env:RUNNER_TEMP\s_$($c[0])"; mkdir $d | Out-Null; $env:FA_DIR = $d; $env:FA_CASE = $c[0]
             cmd /c "`"$w\siteblock\camera_setup.bat`" < nul"
             $log = Get-Content "$w\siteblock\camera_log.txt" -Raw -Encoding UTF8
-            $dc = Get-Content "$d\dc" -Raw
-            Write-Host "CASE $($c[0]) dc=$dc"
-            if ($log -notmatch $c[1] -or $dc.Trim() -ne $c[2]) { Write-Host $log; throw "NG $($c[0])" }
+            $dc = (Get-Content "$d\dc" -Raw).Trim(); $acc = if (Test-Path "$d\acc") { (Get-Content "$d\acc" -Raw).Trim() } else { $others }
+            Write-Host "CASE $($c[0]) dc=$dc acc=$acc"
+            if ($log -notmatch $c[1] -or $dc -ne $c[2] -or $acc -ne $c[3]) { Write-Host $log; throw "NG $($c[0])" }
           }
           Write-Host ALL_PASSED

@@ -1,11 +1,13 @@
-﻿# 電源ボタン2回押しで無音カメラを開く設定。うまくいかなければ元に戻す
+﻿# 電源ボタン2回押しで無音カメラを開く設定。最後に本物のボタンで確認し、だめなら標準カメラに戻す
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $log = Join-Path $here 'camera_log.txt'
 "start $(Get-Date -Format 'yyyy/MM/dd HH:mm:ss')" | Out-File $log -Encoding utf8
 $adb = Join-Path (Split-Path -Parent $here) 'platform-tools\adb.exe'
-$pk = 'jp.himmel.silentcamera'
+$pk = 'jp.himmel.silentcamera'; $svc = "$pk/$pk.PowerButton"
+$min = 8
+$wait = if ($env:SB_WAIT) { [int]$env:SB_WAIT } else { 90 }
 function Adb {
   $o = & $adb @args 2>&1 | ForEach-Object { "$_" }
   "> $($args -join ' ')" | Out-File $log -Append -Encoding utf8
@@ -13,58 +15,69 @@ function Adb {
   return ($o -join "`n")
 }
 function Say($t, $c = 'White') { Write-Host $t -ForegroundColor $c }
-function Top { return (Adb shell 'dumpsys activity activities | grep -m1 topResumedActivity') }
-function Has { return ((Adb shell 'cmd package query-activities --brief -a android.media.action.STILL_IMAGE_CAMERA_SECURE') -match [regex]::Escape($pk)) }
-function Twice { $null = Adb shell 'input keyevent KEYCODE_POWER; input keyevent KEYCODE_POWER'; Start-Sleep 5; return (Top) }
+function Ver { if ((Adb shell "dumpsys package $pk | grep -m1 versionCode=") -match 'versionCode=(\d+)') { return [int]$Matches[1] } else { return 0 } }
+function List { return @((Adb shell 'settings get secure enabled_accessibility_services').Trim() -split ':' | Where-Object { $_ -and $_ -ne 'null' -and $_ -notlike "$pk/*" }) }
+function Hits { return @((Adb shell 'logcat -d -s SilentCam:I') -split "`n" | Where-Object { $_ -match 'POWER x2' }).Count }
+function WaitPress($n) {
+  $end = (Get-Date).AddSeconds($wait)
+  while ((Get-Date) -lt $end) {
+    if ((Hits) -gt $n) { Start-Sleep 2; return ((Adb shell 'dumpsys activity activities | grep -m1 topResumedActivity') -match [regex]::Escape($pk)) }
+    Start-Sleep 1
+  }
+  return $false
+}
+function Undo($why) {
+  $null = Adb shell 'settings put system double_click_power_key launch_camera'
+  $l = (List) -join ':'
+  if ($l) { $null = Adb shell "settings put secure enabled_accessibility_services $l" } else { $null = Adb shell 'settings delete secure enabled_accessibility_services' }
+  "RESULT=NG $why restored=$((Adb shell 'settings get system double_click_power_key').Trim())" | Out-File $log -Append -Encoding utf8
+  Say 'うまくいきませんでした。2回押しは標準カメラに戻しました。' 'Yellow'
+  Say 'Claudeに「終わった」と送ってください。'
+}
 
 Say '[1/4] スマホを待っています。USBでつなぎ、画面のロックを解除してください。'
 while ((Adb devices) -notmatch "(?m)\tdevice\s*$") { Start-Sleep 2 }
-
-$told = $false
-while (!(Has)) {
-  if (!$told) {
-    Say '[2/4] 無音カメラを最新版にします。スマホにダウンロード画面を出したので、開いて上書きインストールしてください。待っています...' 'Yellow'
-    $null = Adb shell 'am start -a android.intent.action.VIEW -d https://github.com/iadocx-sudo/koe-rewrite/releases/download/silent-camera-latest/silent-camera.apk'
-    $told = $true
-  }
-  Start-Sleep 3
-}
-Say '[2/4] 無音カメラ：最新版 OK' 'Green'
-
 $told = $false
 while ((Adb shell 'input keyevent KEYCODE_WAKEUP') -match 'INJECT_EVENTS|SecurityException') {
-  if (!$told) { Say '[3/4] スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をオンにしてください。オンになるまで待ちます。' 'Yellow'; $told = $true }
+  if (!$told) { Say '      スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をオンにしてください。オンになるまで待ちます。' 'Yellow'; $told = $true }
   Start-Sleep 3
 }
-$null = Adb shell 'for r in bool/config_cameraDoubleTapPowerGestureEnabled integer/config_doubleTapPowerGestureMode; do echo $r; cmd overlay lookup android android:$r; done; settings get secure double_tap_power_button_gesture_enabled'
+# 前回の設定（本物のボタンでは効かなかったもの）を片付ける
+$null = Adb shell 'settings delete secure camera_double_tap_power_gesture_disabled'
+$null = Adb shell 'settings put system double_click_power_key launch_camera'
 
-Say '[4/4] 設定とテスト中です。スマホに触らないでください...'
-$o1 = (Adb shell 'settings get system double_click_power_key').Trim()
-$o2 = (Adb shell 'settings get secure camera_double_tap_power_gesture_disabled').Trim()
-if ($o1 -eq 'none' -or $o1 -eq 'null' -or !$o1) { $o1 = 'launch_camera' }
-$null = Adb shell 'settings put system double_click_power_key none; settings put secure camera_double_tap_power_gesture_disabled 0'
-$null = Adb shell 'input keyevent KEYCODE_HOME'; Start-Sleep 2; $null = Adb logcat -c
-$t = Twice
-if ($t -match 'Resolver|com\.peace|com\.snowcorp|com\.android\.camera') {
-  Say '      スマホに「どのカメラで開くか」が出たら、「無音カメラ」→「常時」を選んでください（60秒待ちます）。' 'Yellow'
-  if ($t -notmatch 'Resolver') { $null = Adb shell 'am start -a android.media.action.STILL_IMAGE_CAMERA' }
-  $end = (Get-Date).AddSeconds(60)
-  while ((Top) -notmatch [regex]::Escape($pk) -and (Get-Date) -lt $end) { Start-Sleep 2 }
-  $null = Adb shell 'input keyevent KEYCODE_HOME'; Start-Sleep 2
-  $t = Twice
+if ((Ver) -lt $min) {
+  Say '[2/4] 無音カメラを新しい版にします。スマホに確認が出たら「インストール」を押してください。' 'Yellow'
+  $null = Adb install -r silent-camera.apk
 }
-$null = Adb shell 'logcat -d | grep -i -e GestureLauncher -e CameraLaunch -e START.*amera | tail -20'
-if ($t -match [regex]::Escape($pk)) {
-  # 画面が消えた状態からも試す
-  $null = Adb shell 'input keyevent KEYCODE_HOME'; Start-Sleep 1
-  $null = Adb shell 'input keyevent KEYCODE_SLEEP'; Start-Sleep 4
-  $l = Twice
-  "RESULT=OK LOCK=$($l -match [regex]::Escape($pk))" | Out-File $log -Append -Encoding utf8
-  Say '成功しました。電源ボタン2回押しで無音カメラが開きます。' 'Green'
-} else {
-  $null = Adb shell "settings put system double_click_power_key $o1"
-  if ($o2 -eq 'null') { $null = Adb shell 'settings delete secure camera_double_tap_power_gesture_disabled' } else { $null = Adb shell "settings put secure camera_double_tap_power_gesture_disabled $o2" }
-  "RESULT=NG restored=$((Adb shell 'settings get system double_click_power_key').Trim())" | Out-File $log -Append -Encoding utf8
-  Say 'この方法では開けませんでした。設定は元（標準カメラ）に戻しました。' 'Yellow'
+if ((Ver) -lt $min) { Undo 'install'; exit 1 }
+Say '[2/4] 無音カメラ：最新版 OK' 'Green'
+
+Say '[3/4] 設定しています...'
+$null = Adb shell "pm grant $pk android.permission.WRITE_SECURE_SETTINGS"
+# HyperOSの「ロック画面に表示」「裏から画面を開く」
+$null = Adb shell "appops set $pk 10020 allow; appops set $pk 10021 allow; appops get $pk 10020; appops get $pk 10021"
+$null = Adb shell 'settings put system double_click_power_key google_pay'
+$l = (@(List) + $svc) -join ':'
+$null = Adb shell "settings put secure enabled_accessibility_services $l; settings put secure accessibility_enabled 1"
+Start-Sleep 4
+$null = Adb shell 'dumpsys accessibility | grep -A4 -i bound'
+
+$null = Adb shell 'input keyevent KEYCODE_HOME'
+Say ''
+Say '[4/4] スマホの電源ボタンを、いつも通り2回押してください。待っています...' 'Yellow'
+$a = WaitPress (Hits)
+"PRESS_ON=$a" | Out-File $log -Append -Encoding utf8
+if (!$a) {
+  $null = Adb shell 'logcat -d -v time | grep -e KEYCODE_POWER_UP -e PowerButton -e SilentCam -e keyCode:26 | tail -40'
+  Undo 'press'; exit 1
 }
+Say '      開きました。次は画面を消します。消えたら、もう一度2回押してください。待っています...' 'Yellow'
+$n = Hits
+$null = Adb shell 'input keyevent KEYCODE_HOME'; Start-Sleep 1
+$null = Adb shell 'input keyevent KEYCODE_SLEEP'
+$b = WaitPress $n
+"PRESS_OFF=$b" | Out-File $log -Append -Encoding utf8
+"RESULT=OK on=$a off=$b" | Out-File $log -Append -Encoding utf8
+if ($b) { Say '成功しました。どちらの状態からも開きます。' 'Green' } else { Say '画面がついている時は開きます。画面オフからは確認できませんでした。' 'Yellow' }
 Say 'Claudeに「終わった」と送ってください。'
