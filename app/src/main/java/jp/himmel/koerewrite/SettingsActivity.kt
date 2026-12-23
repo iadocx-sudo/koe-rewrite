@@ -25,6 +25,7 @@ import android.widget.Toast
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private var refreshVersion: () -> Unit = {}
     private lateinit var statusView: TextView
     private lateinit var keyEdit: EditText
     private lateinit var key2Edit: EditText
@@ -52,6 +53,21 @@ class SettingsActivity : Activity() {
             setTextColor(Color.parseColor("#D9534F"))
         })
         col.addView(note("Gboardで入力 → 浮遊ボタンを押す → AIが文章を整えて置き換えます。音声入力も同じボタンから使えます。"))
+
+        // バージョンと更新
+        val ver = note("")
+        val showVer = { ver.text = "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName +
+            (if (packageManager.canRequestPackageInstalls()) "（自動更新：ON）" else "（自動更新：OFF → 下のボタンで許可）") }
+        showVer(); refreshVersion = showVer
+        col.addView(ver)
+        col.addView(btn("更新を確認／自動更新を許可") {
+            if (!packageManager.canRequestPackageInstalls()) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } else {
+                ver.text = "確認中…"
+                Thread { val r = Updater.run(applicationContext); runOnUiThread { showVer(); ver.append("\n$r") } }.start()
+            }
+        })
 
         statusView = TextView(this).apply {
             textSize = 14f
@@ -215,6 +231,8 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshVersion()
+        UpdateJob.schedule(this)
         refresh()
     }
 

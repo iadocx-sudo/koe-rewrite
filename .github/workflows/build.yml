@@ -70,3 +70,13 @@ jobs:
             claude-button.apk
             version.txt
             test-shots.png
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: koe-rewrite-latest
+          name: こえリライト（自動更新用・最新版）
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          overwrite_files: true
+          files: |
+            koe-rewrite.apk
+            version.txt

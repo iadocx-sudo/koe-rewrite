@@ -68,6 +68,7 @@ class ScreenTextService : AccessibilityService() {
         wm = getSystemService(WindowManager::class.java)
         nav = ClaudeNavButtons(this).also { it.enabled = navAllowed() }
         startKeepAlive()
+        UpdateJob.schedule(this)
         try {
             registerReceiver(screenRx, android.content.IntentFilter().apply {
                 addAction(android.content.Intent.ACTION_SCREEN_OFF)

@@ -19,6 +19,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var logView: TextView
     private var guided = false
+    private var refreshVersion: () -> Unit = {}
 
     private fun dp(v: Int) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -35,6 +36,20 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#D97757"))
         })
         col.addView(note("Claudeアプリを開いている間だけ、画面下のナビバーの左に「☰」（サイドバーを開く／もう一度で閉じる）、右に「送信 ↑」を表示します。"))
+        // バージョンと更新
+        val ver = note("")
+        val showVer = { ver.text = "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName +
+            (if (packageManager.canRequestPackageInstalls()) "（自動更新：ON）" else "（自動更新：OFF → 下のボタンで許可）") }
+        showVer(); refreshVersion = showVer
+        col.addView(ver)
+        col.addView(btn("更新を確認／自動更新を許可") {
+            if (!packageManager.canRequestPackageInstalls()) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } else {
+                ver.text = "確認中…"
+                Thread { val r = Updater.run(applicationContext); runOnUiThread { showVer(); ver.append("\n$r") } }.start()
+            }
+        })
         status = TextView(this).apply { textSize = 16f; setPadding(0, dp(16), 0, dp(8)) }
         col.addView(status)
 
@@ -102,6 +117,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshVersion()
         Keeper.schedule(this)
         showStatus()
         if (Pause.pending(this)) Pause.end(this)
