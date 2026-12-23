@@ -103,6 +103,13 @@ adb shell input keyevent KEYCODE_HOME; adb shell cmd statusbar add-tile $PK/.Cam
 adb shell cmd statusbar click-tile $PK/.CamTile; sleep 6
 adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep $PK
 adb logcat -d -b crash | tee crash.txt; ! grep -q $PK crash.txt
+echo "### 標準のカメラとして開ける"
+for a in STILL_IMAGE_CAMERA STILL_IMAGE_CAMERA_SECURE; do
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+  adb shell am start -W -a android.media.action.$a -p $PK; sleep 3
+  adb shell dumpsys activity activities | grep -E 'topResumedActivity' | grep $PK
+done
+adb shell input keyevent KEYCODE_HOME
 echo "### 加工（人物のぼかし・書類の補正）"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
