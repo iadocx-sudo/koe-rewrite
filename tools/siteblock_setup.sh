@@ -54,11 +54,12 @@ if pm path $C >/dev/null 2>&1 && pm path $PP >/dev/null 2>&1; then
   sleep 9
   echo "focus=$(dumpsys window | grep -m1 mCurrentFocus)"
   en | grep -q "jp.himmel" && echo "PAYPAY_OFF=NG" || echo "PAYPAY_OFF=OK"
-  input keyevent KEYCODE_HOME
+  am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
   sleep 32
   after=$(en | tr ':' '\n' | grep -c "^jp.himmel")
   [ "$before" = "$after" ] && echo "PAYPAY_BACK=OK ($after)" || echo "PAYPAY_BACK=NG ($before->$after)"
 fi
+svc=$(en); echo "after_paypay=$svc"
 echo "--- opera"
 pm list packages | grep -i opera
 O=
@@ -86,15 +87,19 @@ sleep 5
 uiautomator dump $D/ui.xml >/dev/null 2>&1
 echo "--- url bar"
 tr '>' '\n' < $D/ui.xml | grep "example.org" | head -5
-input keyevent KEYCODE_HOME
+am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 # 自動更新が実機で働くか：更新確認をその場で1回動かす
 echo "--- selfupdate"
 for p in $P $C; do
   pm path $p >/dev/null 2>&1 || continue
-  v1=$(dumpsys package $p | grep -m1 -o "versionCode=[0-9]*")
+  v1=$(dumpsys package $p 2>/dev/null | grep -m1 -o "versionCode=[0-9]*")
+  am start -n $p/.MainActivity >/dev/null; sleep 4
+  logcat -c
   cmd jobscheduler run -f $p 2
   sleep 25
-  echo "$p $v1 -> $(dumpsys package $p | grep -m1 -o "versionCode=[0-9]*")"
+  logcat -d | grep -iE "PackageInstallerSession|MIUILOG|InstallerNew|install.*(den|abort|block|reject)|jp.himmel.*install" | cut -c1-260 | tail -14
+  echo "focus=$(dumpsys window 2>/dev/null | grep -m1 mCurrentFocus)"
+  echo "$p $v1 -> $(dumpsys package $p 2>/dev/null | grep -m1 -o "versionCode=[0-9]*")"
 done
 logcat -d -s SiteBlock:I ClaudeBtn:I | grep -E "install status|update" | tail -4
 sleep 3
