@@ -4,6 +4,7 @@ mkdir -p shots
 trap 'montage $(ls -tr shots/a_*.png) -tile 6x -geometry 330x+5+5 test-shots.png || true; montage $(ls -tr shots/p_*.jpg) -tile 6x -geometry 330x+5+5 test-shots2.png || true; adb logcat -d -s SilentCam FakeClaude AndroidRuntime | tail -80' EXIT
 adb install -r silent-camera.apk
 adb install -r fakeclaude/build/outputs/apk/debug/fakeclaude-debug.apk
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put system sound_effects_enabled 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 for p in CAMERA RECORD_AUDIO; do adb shell pm grant $PK android.permission.$p; done

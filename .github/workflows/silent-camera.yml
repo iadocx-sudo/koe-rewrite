@@ -44,31 +44,19 @@ jobs:
             shots
             *.txt
             u.xml
-      - uses: softprops/action-gh-release@v2
+      # リリース本体の書き換えは、ワークフローを直した後に拒否されることがあるので、ファイルだけ差し替える
+      - name: Screenshots
         if: always()
-        with:
-          tag_name: silent-camera-test
-          name: 無音カメラ（試験の画面・開発用）
-          prerelease: true
-          overwrite_files: true
-          files: |
-            test-shots.png
-            test-shots2.png
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: silent-camera-latest
-          name: 無音カメラ（自動更新用・最新版）
-          prerelease: true
-          overwrite_files: true
-          files: |
-            silent-camera.apk
-            version.txt
-            test-shots.png
-      - uses: softprops/action-gh-release@v2
         continue-on-error: true
-        with:
-          tag_name: silentcam-v${{ github.run_number }}
-          name: 無音カメラ v1.0.${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          prerelease: true
-          files: silent-camera.apk
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload silent-camera-test test-shots.png test-shots2.png --clobber
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release upload silent-camera-latest silent-camera.apk --clobber
+          gh release upload silent-camera-latest version.txt test-shots.png --clobber
+      - name: Keep this version
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create silentcam-v${{ github.run_number }} silent-camera.apk --prerelease --target ${{ github.sha }} --title "無音カメラ v2.0.${{ github.run_number }}" --notes ""
