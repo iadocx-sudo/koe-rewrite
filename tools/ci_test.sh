@@ -47,11 +47,15 @@ D=$(adb shell wm density | grep -o '[0-9]*' | tail -1); WH=$(adb shell wm size |
 X=$((W - 44*D/160)); for up in 47 71; do Y=$((H - up*D/160)); adb shell input swipe $X $Y $X $Y 900; sleep 1; done
 adb exec-out screencap -p > shots/5time.png
 for n in week time; do convert shots/5$n.png -gravity SouthEast -crop $((130*D/160))x$((130*D/160))+0+0 +repage -resize 360x shots/c$n.png; done
+echo "=== 2a PayPay -> Claude: すぐ戻る"
+adb shell am start -n $PP/jp.himmel.fakes.Fake; sleep 6; if en | grep himmel; then echo NG; exit 1; fi
+adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 7; en | grep NavService | grep ScreenTextService | grep BlockService
+adb exec-out screencap -p > shots/2claude.png; adb shell input keyevent KEYCODE_HOME; sleep 2
 echo "=== 6 self update screens"
 for p in $C $K; do adb shell appops set $p REQUEST_INSTALL_PACKAGES allow; adb shell dumpsys jobscheduler | grep "$p/.UpdateJob"; done
 adb shell am start -n $K/.SettingsActivity; sleep 3; adb exec-out screencap -p > shots/6koe.png
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep "自動更新：ON"
-montage shots/1pay.png shots/2normal.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 8x1 -geometry 360x+6+0 test-shots.png
+montage shots/1pay.png shots/2normal.png shots/2claude.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 9x1 -geometry 360x+6+0 test-shots.png
 echo "=== 6 PC setup script"
 curl -sfL -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/iadocx-sudo/koe-rewrite/contents/tools/siteblock_setup.sh?ref=site-block" -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService

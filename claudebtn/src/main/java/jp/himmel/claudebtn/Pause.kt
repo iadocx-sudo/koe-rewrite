@@ -113,6 +113,7 @@ class PauseService : Service() {
     private var from = 0L
     private var seen = false
     private var front = false
+    private var claude = false
     private var leftAt = 0L
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -126,7 +127,7 @@ class PauseService : Service() {
         else startForeground(2, n)
         alive = true
         from = System.currentTimeMillis() - 5000
-        leftAt = 0L; seen = false; front = false
+        leftAt = 0L; seen = false; front = false; claude = false
         h.removeCallbacks(tick); h.postDelayed(tick, 2000)
         return START_NOT_STICKY
     }
@@ -139,6 +140,8 @@ class PauseService : Service() {
                 if (now - from > 5 * 60_000) { Pause.end(this@PauseService); return }
             } else {
                 look(now)
+                // Claudeへ移ったら、もう支払いの途中ではないので待たずに戻す
+                if (seen && claude) { Pause.end(this@PauseService); return }
                 if (front) leftAt = 0L else if (leftAt == 0L) leftAt = now
                 if (!front && now - leftAt > (if (seen) 20_000 else 40_000)) { Pause.end(this@PauseService); return }
             }
@@ -155,6 +158,7 @@ class PauseService : Service() {
             ev.getNextEvent(e)
             if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
                 front = e.packageName == Pause.PAYPAY
+                claude = e.packageName == ClaudeNavButtons.CLAUDE_PKG
                 if (front) seen = true
                 cursor = e.timeStamp + 1
             }

@@ -90,7 +90,7 @@ class MainActivity : Activity() {
         col.addView(note("こえリライト側にも同じ機能があります。このアプリを有効にしている間は、こえリライト側は自動で表示を止めます（二重表示なし）。"))
 
         col.addView(head("PayPayを使うとき"))
-        col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。\nいつものPayPayアイコンから開いた場合も、一瞬待つだけで同じように使えます。PayPayを使っている間、ボタンが消えるのは正常です。手でONに戻す必要はありません。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
+        col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。Claudeを開いた場合は、待たずに数秒で戻します。\nいつものPayPayアイコンから開いた場合も、一瞬待つだけで同じように使えます。PayPayを使っている間、ボタンが消えるのは正常です。手でONに戻す必要はありません。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
         col.addView(CheckBox(this).apply {
             text = "サイトブロックの補助が切れていたら自動でONにする"
             val u = getSharedPreferences("cb", MODE_PRIVATE)
