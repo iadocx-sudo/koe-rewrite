@@ -7,6 +7,7 @@ echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.rele
 dumpsys package $P | grep -m1 versionName
 pm grant $P android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
 appops set $P REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
+appops set $P ACCESS_RESTRICTED_SETTINGS allow; echo "restricted_ok=$?"
 appops set $P 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
 dumpsys deviceidle whitelist +$P >/dev/null 2>&1; echo "battery_exempt=$?"
 cur=$(settings get secure enabled_accessibility_services)
@@ -24,6 +25,7 @@ if pm path $C >/dev/null 2>&1; then
   pm grant $C android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
   appops set $C GET_USAGE_STATS allow; echo "usage=$?"
   appops set $C REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
+  appops set $C ACCESS_RESTRICTED_SETTINGS allow; echo "restricted_ok=$?"
   appops set $C 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
   dumpsys deviceidle whitelist +$C >/dev/null 2>&1; echo "battery_exempt=$?"
 fi
