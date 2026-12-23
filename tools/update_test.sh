@@ -8,7 +8,7 @@ for p in $C $K; do adb shell appops set $p REQUEST_INSTALL_PACKAGES allow; done
 adb shell settings put secure enabled_accessibility_services $C/$C.NavService:$K/$K.ScreenTextService
 adb shell settings put secure accessibility_enabled 1; sleep 8
 echo "START $(ver $C) $(ver $K)"
-[ "$(ver $C)" = 1 ] && [ "$(ver $K)" = 1 ] || exit 1
+[ "$(ver $K)" = 1 ] || exit 1   # Claudeボタンは起動直後に自分で更新することがある
 echo "--- screen on: koe must wait"
 adb shell cmd jobscheduler run -f $K 2; sleep 20; [ "$(ver $K)" = 1 ] || { echo "NG updated while in use"; exit 1; }
 adb shell input keyevent KEYCODE_SLEEP; sleep 3
