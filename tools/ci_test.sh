@@ -9,6 +9,19 @@ grep -q RESULT=OK out.txt; grep -q ALLOWED=OK out.txt; grep -q SERVICE=OK out.tx
 # 戻った先・共有からの追加・強制停止からの復帰
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://m.youtube.com/watch?v=1 -n jp.himmel.siteblock/.MainActivity
 sleep 4; adb exec-out screencap -p > shots/share.png
+# 登録画面：まとめて貼っても1件1行、外すのは30秒後に1件だけ
+tap() { adb shell uiautomator dump /sdcard/u.xml >/dev/null; b=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep "$1" | tail -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' '); set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); }
+sleep 4; tap 'class="android.widget.EditText"'; sleep 2
+adb shell input text "https://x.com/home,https://www.instagram.com/reels/"; tap 'text="追加"'; sleep 4
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n jp.himmel.siteblock/.MainActivity; sleep 3
+adb exec-out screencap -p > shots/list.png
+adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | tr '>' '\n' > list.txt
+for t in youtube.com x.com instagram.com; do grep -q "text=\"$t\"" list.txt; done
+tap 'x.com を外す'; sleep 3; adb exec-out screencap -p > shots/remove.png; sleep 30
+tap 'class="android.widget.Button".*button1\|button1.*class="android.widget.Button"'; sleep 2
+adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | tr '>' '\n' > list.txt
+if grep -q 'text="x.com"' list.txt; then echo NG; exit 1; fi
+grep -q 'text="youtube.com"' list.txt; grep -q 'text="instagram.com"' list.txt
 adb shell am force-stop com.opera.browser; adb logcat -c
 adb shell am start -a android.intent.action.VIEW -d https://example.org/ -p com.opera.browser; sleep 3
 adb shell am start -a android.intent.action.VIEW -d https://www.youtube.com/watch -p com.opera.browser; sleep 5

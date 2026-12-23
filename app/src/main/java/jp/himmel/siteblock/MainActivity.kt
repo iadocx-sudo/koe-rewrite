@@ -13,6 +13,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -24,6 +26,8 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var edit: EditText
+    private lateinit var title: TextView
+    private lateinit var rows: LinearLayout
     private lateinit var a11yBtn: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -45,21 +49,27 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
         col.addView(a11yBtn)
-        col.addView(TextView(this).apply {
-            text = "ブロックするサイト（1行に1つ。URLの貼り付けでOK）"
-            textSize = 15f; setPadding(0, dp(20), 0, dp(4))
-        })
+        // 追加欄（1件ずつ）
         edit = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
-            minLines = 6; gravity = Gravity.TOP or Gravity.START
-            hint = "https://www.youtube.com/\nx.com"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            hint = "URLかサイト名"
+            setOnEditorActionListener { _, _, _ -> add(); true }
         }
-        col.addView(edit)
-        col.addView(Button(this).apply {
-            text = "保存"
-            setOnClickListener { save() }
+        col.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, 0)
+            addView(edit, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Button(context).apply { text = "追加"; setOnClickListener { add() } })
         })
+        title = TextView(this).apply {
+            textSize = 14f; setTextColor(Color.GRAY); setPadding(0, dp(12), 0, dp(4))
+        }
+        col.addView(title)
+        rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(rows)
         col.addView(TextView(this).apply {
             textSize = 13f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0)
             text = "・サイト単位でブロックします。youtube.com なら m.youtube.com や個別ページもすべて対象です。\n" +
@@ -79,7 +89,7 @@ class MainActivity : Activity() {
             }
         })
         setContentView(ScrollView(this).apply { addView(col) })
-        edit.setText(Prefs.load(this).joinToString("\n"))
+        showList()
         Keeper.schedule(this)
         if (savedInstanceState == null) share(intent)
     }
@@ -121,31 +131,60 @@ class MainActivity : Activity() {
         status.text = when {
             Keeper.paused(this) -> "⏸ PayPay利用中のため休止（離れて約20秒で自動復帰）"
             on && Keeper.canWrite(this) -> "✅ ブロック有効（自動復帰あり）"
-            on -> "✅ ブロック有効（自動復帰なし：PCからの初回設定が必要）"
+            on -> "✅ ブロック有効"
             else -> "⚠ ブロック無効：下のボタン →「インストール済みアプリ」→「サイトブロック」をONにしてください"
         }
         status.setTextColor(Color.parseColor(if (on) "#2E7D32" else "#C62828"))
     }
 
-    private fun save() {
-        val old = Prefs.load(this)
-        val next = edit.text.toString().split("\n").mapNotNull { Sites.entry(it) }.distinct()
-        val removed = old.filter { it !in next }
-        if (removed.isEmpty()) { commit(next); return }
+    /** 1サイト1行。右の「外す」で1件ずつ外す */
+    private fun showList() {
+        val list = Prefs.load(this)
+        title.text = if (list.isEmpty()) "ブロック中のサイトはありません" else "ブロック中（${list.size}件）"
+        rows.removeAllViews()
+        for (site in list) {
+            rows.addView(View(this).apply { setBackgroundColor(Color.parseColor("#22888888")) },
+                LinearLayout.LayoutParams(-1, dp(1)))
+            rows.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = site; textSize = 16f; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(context).apply {
+                    text = "外す"; textSize = 14f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#C62828"))
+                    contentDescription = "$site を外す"
+                    setOnClickListener { remove(site) }
+                }, LinearLayout.LayoutParams(dp(64), -1))
+            }, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+    }
 
+    /** 改行や空白で区切れば、まとめて貼り付けても1件ずつに分かれる */
+    private fun add() {
+        val new = edit.text.toString().split(Regex("[\\s、,]+")).mapNotNull { Sites.entry(it) }.distinct()
+        if (new.isEmpty()) { toast("サイトを読み取れませんでした（例：youtube.com）"); return }
+        val old = Prefs.load(this)
+        val fresh = new.filter { it !in old }
+        commit(old + fresh)
+        edit.setText("")
+        toast(if (fresh.isEmpty()) "登録済みです" else fresh.joinToString("、") + " を追加しました")
+    }
+
+    private fun remove(site: String) {
         var timer: CountDownTimer? = null
         val dlg = AlertDialog.Builder(this)
-            .setTitle("ブロックを外しますか？")
-            .setMessage("外すサイト：\n" + removed.joinToString("\n"))
+            .setTitle("$site を外しますか？")
             .setPositiveButton("外す", null)
-            .setNegativeButton("やめる") { _, _ -> edit.setText(old.joinToString("\n")) }
+            .setNegativeButton("やめる", null)
             .setCancelable(false)
             .create()
         dlg.setOnDismissListener { timer?.cancel() }
         dlg.show()
         val btn = dlg.getButton(DialogInterface.BUTTON_POSITIVE)
         btn.isEnabled = false
-        btn.setOnClickListener { commit(next); dlg.dismiss() }
+        btn.setOnClickListener { commit(Prefs.load(this).filter { it != site }); dlg.dismiss() }
         timer = object : CountDownTimer(30_000, 1_000) {
             override fun onTick(ms: Long) { btn.text = "あと${(ms + 999) / 1000}秒" }
             override fun onFinish() { btn.text = "外す"; btn.isEnabled = true }
@@ -154,7 +193,6 @@ class MainActivity : Activity() {
 
     private fun commit(list: List<String>) {
         Prefs.save(this, list)
-        edit.setText(list.joinToString("\n"))
-        Toast.makeText(this, "保存しました（${list.size}件）", Toast.LENGTH_SHORT).show()
+        showList()
     }
 }
