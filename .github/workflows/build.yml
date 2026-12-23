@@ -46,7 +46,7 @@ jobs:
             yt.txt
       - run: |
           echo ${{ github.run_number }} > version.txt
-          which montage shots/blocked.png shots/list.png shots/remove.png -tile 3x1 -geometry 360x+6+0 test-shots.png
+          which montage || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
           montage shots/blocked.png shots/list.png shots/remove.png -tile 3x1 -geometry 360x+6+0 test-shots.png
       - uses: actions/upload-artifact@v4
         with:
