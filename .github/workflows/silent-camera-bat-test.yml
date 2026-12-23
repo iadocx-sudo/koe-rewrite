@@ -2,7 +2,7 @@ name: Silent Camera PC setup test
 on:
   push:
     branches: [silent-camera]
-    paths: ['tools/camera_setup.*', 'tools/test/**', '.github/workflows/silent-camera-bat-test.yml']
+    paths: ['tools/camera_*', 'tools/test/**', '.github/workflows/silent-camera-bat-test.yml']
 jobs:
   t:
     runs-on: windows-latest

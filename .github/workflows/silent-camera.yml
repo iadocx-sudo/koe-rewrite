@@ -3,7 +3,7 @@ name: Build Silent Camera
 on:
   push:
     branches: [silent-camera]
-    paths-ignore: ['README.md', 'tools/update_test.sh', '.github/workflows/silent-camera-update-test.yml']
+    paths-ignore: ['.gitattributes', 'tools/camera_*', 'tools/test/**', '.github/workflows/silent-camera-bat-test.yml', 'README.md', 'tools/update_test.sh', '.github/workflows/silent-camera-update-test.yml']
 
 permissions:
   contents: write

@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
         })
         worker.execute { try { Shots.purge(applicationContext) } catch (_: Exception) {} }
         Updater.schedule(this)
+        Keeper.check(this)
         if (hasCamera()) start() else askCamera.launch(Manifest.permission.CAMERA)
     }
 
@@ -1153,7 +1154,7 @@ class MainActivity : ComponentActivity() {
                 4 -> {
                     val many = packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/jpeg").setPackage(CLAUDE), 0).size
                     val t = "${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} 版${packageManager.getPackageInfo(packageName, 0).versionName}\n" +
-                        "使用中=${capture?.resolutionInfo?.resolution}\nメーカー機能=${extNames()}\nClaude複数枚=$many\n" + Caps.dump(this)
+                        "使用中=${capture?.resolutionInfo?.resolution}\n2回押し=${PowerButton.chosen(this)}/${PowerButton.instance != null}\nメーカー機能=${extNames()}\nClaude複数枚=$many\n" + Caps.dump(this)
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("camera", t))
                     toast("コピーしました")
                 }

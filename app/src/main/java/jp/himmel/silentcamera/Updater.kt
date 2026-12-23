@@ -65,6 +65,11 @@ object Updater {
                 .setPeriodic(24 * 3600_000L).setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()
         )
+        // 電源ボタン2回押しを使っているときだけ、止まっていないか15分ごとに見る
+        if (!PowerButton.chosen(c)) js.cancel(2)
+        else if (js.getPendingJob(2) == null) js.schedule(
+            JobInfo.Builder(2, ComponentName(c, WatchJob::class.java)).setPeriodic(15 * 60_000L).setPersisted(true).build()
+        )
     }
 }
 

@@ -110,6 +110,25 @@ for a in STILL_IMAGE_CAMERA STILL_IMAGE_CAMERA_SECURE; do
   adb shell dumpsys activity activities | grep -E 'topResumedActivity' | grep $PK
 done
 adb shell input keyevent KEYCODE_HOME
+echo "### 電源ボタン2回押し（合図を模擬）"
+AS=$PK/$PK.PowerButton
+adb shell pm grant $PK android.permission.WRITE_SECURE_SETTINGS
+adb shell settings put secure enabled_accessibility_services $AS; adb shell settings put secure accessibility_enabled 1; sleep 4
+top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
+two() { adb shell "cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null & sleep 0.2; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null; wait"; sleep 5; }
+adb shell settings put system double_click_power_key launch_camera
+adb shell input keyevent KEYCODE_HOME; sleep 2; two; top | grep -q $PK && { echo "NG opened while stock is chosen"; exit 1; }
+adb shell settings put system double_click_power_key google_pay
+two; top | grep $PK
+echo "-- 1回だけでは開かない"
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am broadcast -a android.intent.action.KEYCODE_POWER_UP; sleep 4; top | grep -q $PK && { echo "NG single"; exit 1; }
+echo "-- 画面オフから：点灯して開く"
+adb shell input keyevent KEYCODE_SLEEP; sleep 6; two; top | grep $PK; adb shell dumpsys power | grep -m1 mWakefulness= | grep Awake
+echo "-- 上書き更新・停止の後の自動復帰"
+adb shell input keyevent KEYCODE_HOME
+adb install -r silent-camera.apk; sleep 12; two; top | grep $PK
+adb shell am force-stop $PK; sleep 2; openapp; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 2; two; top | grep $PK
+adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
 echo "### 加工（人物のぼかし・書類の補正）"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
