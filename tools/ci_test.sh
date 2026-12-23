@@ -8,6 +8,15 @@ adb shell settings put global hide_error_dialogs 1
 adb shell settings put system sound_effects_enabled 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 for p in CAMERA RECORD_AUDIO; do adb shell pm grant $PK android.permission.$p; done
+# 起動直後の模擬スマホは重く、ホーム画面が「応答なし」になることがある。落ち着くのを待って閉じる
+sleep 45
+for i in 1 2 3; do
+  adb shell uiautomator dump /sdcard/u.xml >/dev/null || true; adb pull /sdcard/u.xml u.xml >/dev/null || true
+  grep -q "isn't responding" u.xml || break
+  python3 -c "
+import re;m=re.search(r'text=\"Wait\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',open('u.xml').read());a,b,c,d=map(int,m.groups());print((a+c)//2,(b+d)//2)" > xy.txt
+  adb shell input tap $(cat xy.txt); sleep 20
+done
 adb logcat -c
 shot() { adb exec-out screencap -p > shots/a_$1.png; }
 # 画面から場所を取って、部品を本当にタップする
