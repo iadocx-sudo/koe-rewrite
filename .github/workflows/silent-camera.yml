@@ -49,7 +49,6 @@ jobs:
         with:
           tag_name: silent-camera-test
           name: 無音カメラ（試験の画面・開発用）
-          target_commitish: ${{ github.sha }}
           prerelease: true
           overwrite_files: true
           files: |
@@ -57,19 +56,19 @@ jobs:
             test-shots2.png
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: silentcam-v${{ github.run_number }}
-          name: 無音カメラ v1.0.${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          prerelease: true
-          files: silent-camera.apk
-      - uses: softprops/action-gh-release@v2
-        with:
           tag_name: silent-camera-latest
           name: 無音カメラ（自動更新用・最新版）
-          target_commitish: ${{ github.sha }}
           prerelease: true
           overwrite_files: true
           files: |
             silent-camera.apk
             version.txt
             test-shots.png
+      - uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: silentcam-v${{ github.run_number }}
+          name: 無音カメラ v1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: silent-camera.apk
