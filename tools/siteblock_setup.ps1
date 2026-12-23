@@ -28,17 +28,29 @@ function Ver($pkg) {
 $null = Adb start-server
 Write-Host '[1/3] スマホを待っています。USBでつなぎ、画面のロックを解除してください。'
 Write-Host '      「USBデバッグを許可しますか」が出たら「許可」を押してください。'
-while ($true) {
-  $d = Adb devices
-  if ($d -match "(?m)\tdevice\s*$") { break }
-  Start-Sleep 2
+function WaitPhone {
+  $said = $false
+  while ((& $adb devices 2>$null | Out-String) -notmatch "(?m)\tdevice\s*$") {
+    if (!$said) { Write-Host '      スマホとつながっていません。つながるまで待ちます...' -ForegroundColor Yellow; $said = $true }
+    Start-Sleep 2
+  }
 }
+WaitPhone
+$null = Adb devices
 
+# 「USBデバッグ（セキュリティ設定）」がONになるまで待つ（切替時に接続が一瞬切れるので、つながり直しも待つ）
 $told = $false
-while ((Adb shell 'input keyevent KEYCODE_WAKEUP') -match 'INJECT_EVENTS|SecurityException') {
-  if (!$told) { Write-Host '      スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をONにしてください。ONになるまで待ちます。' -ForegroundColor Yellow; $told = $true }
+while ($true) {
+  WaitPhone
+  $k = & $adb shell input keyevent KEYCODE_WAKEUP 2>&1 | Out-String
+  if ($LASTEXITCODE -eq 0 -and $k -notmatch 'INJECT_EVENTS|SecurityException|no devices|offline') { break }
+  if (!$told -and $k -match 'INJECT_EVENTS|SecurityException') {
+    'security_setting_off' | Out-File $log -Append -Encoding utf8
+    Write-Host '      スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をONにしてください。ONになるまで待ちます。' -ForegroundColor Yellow; $told = $true
+  }
   Start-Sleep 3
 }
+'security_setting_on' | Out-File $log -Append -Encoding utf8
 
 # 参考記録：USB経由インストール等の実際の状態と、警告の秒数に関わる設定の有無
 $null = Adb shell "getprop | grep -iE 'adbin|hyper.*version|miui.*version'; settings list global | grep -iE 'adb|install|countdown|intercept'; settings list secure | grep -iE 'install|countdown|intercept'"
@@ -50,6 +62,7 @@ $apps = @(
 foreach ($a in $apps) {
   if ((Ver $a.p) -ge $a.min) { Write-Host "[2/3] $($a.n)：導入済み（飛ばします）"; continue }
   foreach ($try in 1..3) {
+    WaitPhone
     Write-Host ''
     Write-Host "[2/3] $($a.n) を入れます（$try/3回目）" -ForegroundColor Yellow
     Write-Host '      スマホの画面を見て、確認が出たら10秒以内に「インストール」を押してください。' -ForegroundColor Yellow
@@ -78,6 +91,7 @@ foreach ($a in $apps) {
 }
 
 Write-Host ''
+WaitPhone
 Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。3分ほどスマホに触らないでください。'
 $null = Adb push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh
 $r = Adb shell 'sh /data/local/tmp/siteblock_setup.sh'
