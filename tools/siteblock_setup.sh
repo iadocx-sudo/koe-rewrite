@@ -1,108 +1,85 @@
-# スマホ側で実行（adb shell sh）。権限付与→Opera確認→ブロック動作テスト
-P=jp.himmel.siteblock
-S=$P/$P.BlockService
+# スマホ側で実行（adb shell sh）。「USBデバッグ（セキュリティ設定）」はOFFでも進む
+P=jp.himmel.siteblock; C=jp.himmel.claudebtn; K=jp.himmel.koerewrite; PP=jp.ne.paypay.android.app
 D=/data/local/tmp/siteblock
 mkdir -p $D
-# ロック中なら解除を待つ（最大60秒）
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  dumpsys window | grep -qE "mDreamingLockscreen=true|isKeyguardShowing=true" || break; sleep 3
+  dumpsys window 2>/dev/null | grep -qE "mDreamingLockscreen=true|isKeyguardShowing=true" || break; sleep 3
 done
 en() { settings get secure enabled_accessibility_services; }
-echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.release)"
-dumpsys package $P | grep -m1 versionName
-pm grant $P android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
-appops set $P REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
-appops set $P ACCESS_RESTRICTED_SETTINGS allow; echo "restricted_ok=$?"
-appops set $P 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
-dumpsys deviceidle whitelist +$P >/dev/null 2>&1; echo "battery_exempt=$?"
-cur=$(settings get secure enabled_accessibility_services)
-[ "$cur" = null ] && cur=
-rest=$(echo "$cur" | tr ':' '\n' | grep -v "^$P/" | grep . | tr '\n' ':')
-settings put secure enabled_accessibility_services "$rest$S"
-settings put secure accessibility_enabled 1
-sleep 3
-echo "enabled=$(settings get secure enabled_accessibility_services)"
-# Claudeボタン：PayPay利用中の自動OFF/ONに必要な許可
-C=jp.himmel.claudebtn
-if pm path $C >/dev/null 2>&1; then
-  echo "--- claudebtn"
-  dumpsys package $C | grep -m1 versionName
-  pm grant $C android.permission.WRITE_SECURE_SETTINGS; echo "grant=$?"
-  appops set $C GET_USAGE_STATS allow; echo "usage=$?"
-  appops set $C REQUEST_INSTALL_PACKAGES allow; echo "selfupdate=$?"
-  appops set $C ACCESS_RESTRICTED_SETTINGS allow; echo "restricted_ok=$?"
-  appops set $C 10021 allow >/dev/null 2>&1; echo "miui_popup=$?"
-  dumpsys deviceidle whitelist +$C >/dev/null 2>&1; echo "battery_exempt=$?"
-fi
-# こえリライト：入っていれば補助をONにそろえる
-K=jp.himmel.koerewrite
-pm path $K >/dev/null 2>&1 && appops set $K ACCESS_RESTRICTED_SETTINGS allow
-for s in $C/$C.NavService $K/$K.ScreenTextService; do
-  p=${s%%/*}
-  if pm path $p >/dev/null 2>&1; then
-    case "$(en)" in *$p/*) ;; *) settings put secure enabled_accessibility_services "$(en):$s" ;; esac
-  fi
+ver() { dumpsys package $1 2>/dev/null | grep -m1 -o "versionCode=[0-9]*"; }
+focus() { dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | grep -o "[a-zA-Z0-9_.]*/[a-zA-Z0-9_.]*"; }
+home() { am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; }
+himmel() { en | tr ':' '\n' | grep -c "^jp.himmel"; }
+echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.release) os=$(getprop ro.mi.os.version.name)"
+for p in $P $C $K; do
+  pm path $p >/dev/null 2>&1 || continue
+  echo "$p $(ver $p)"
+  for o in REQUEST_INSTALL_PACKAGES ACCESS_RESTRICTED_SETTINGS 10021 GET_USAGE_STATS; do
+    appops set $p $o allow >/dev/null 2>&1 || echo "  $o failed"
+  done
+  dumpsys deviceidle whitelist +$p >/dev/null 2>&1
+  pm grant $p android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1
+  dumpsys package $p 2>/dev/null | grep -m1 -o "WRITE_SECURE_SETTINGS: granted=[a-z]*"
 done
-sleep 2
-echo "enabled_all=$(en)"
-# PayPay：開いている間は3つともOFF、離れたら戻ること（画面の撮影や支払い操作はしない）
-PP=jp.ne.paypay.android.app
+echo "enabled_before=$(en)"
+# サイトブロックの補助：まず直接、だめならClaudeボタンに任せる
+if ! en | grep -q "$P/"; then settings put secure enabled_accessibility_services "$(en | grep -v null):$P/$P.BlockService" 2>/dev/null; fi
+home; sleep 1
+pm path $C >/dev/null 2>&1 && { am start -n $C/.MainActivity >/dev/null; sleep 6; }
+echo "enabled=$(en)"
+en | grep -q "$P/" && echo "SITEBLOCK_ON=OK" || echo "SITEBLOCK_ON=NG"
+
+# PayPay：開いている間は自作アプリの補助がOFF、離れたら戻ること。
+# 制限画面かどうかだけを調べ、残高などの画面内容は記録しない
+restricted() {
+  uiautomator dump /data/local/tmp/pp.xml >/dev/null 2>&1
+  if [ ! -s /data/local/tmp/pp.xml ]; then echo unknown
+  elif grep -q "ユーザー補助" /data/local/tmp/pp.xml; then echo yes; else echo no; fi
+  rm -f /data/local/tmp/pp.xml
+}
 if pm path $C >/dev/null 2>&1 && pm path $PP >/dev/null 2>&1; then
   echo "--- paypay"
-  before=$(en | tr ':' '\n' | grep -c "^jp.himmel")
-  am start -n $C/.PayPayActivity >/dev/null
-  sleep 9
-  echo "focus=$(dumpsys window | grep -m1 mCurrentFocus)"
-  en | grep -q "jp.himmel" && echo "PAYPAY_OFF=NG" || echo "PAYPAY_OFF=OK"
-  am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
-  sleep 32
-  after=$(en | tr ':' '\n' | grep -c "^jp.himmel")
-  [ "$before" = "$after" ] && echo "PAYPAY_BACK=OK ($after)" || echo "PAYPAY_BACK=NG ($before->$after)"
+  before=$(himmel)
+  am start -n $C/.PayPayActivity >/dev/null; sleep 9
+  echo "focus=$(focus)"
+  [ "$(himmel)" = 0 ] && echo "PAYPAY_OFF=OK" || echo "PAYPAY_OFF=NG"
+  echo "restricted_by_icon=$(restricted)"
+  home; sleep 34
+  [ "$before" = "$(himmel)" ] && echo "PAYPAY_BACK=OK ($(himmel))" || echo "PAYPAY_BACK=NG ($before->$(himmel))"
+  am start $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $PP | tail -1 | sed 's/^/-n /') >/dev/null; sleep 9
+  echo "focus=$(focus)"
+  r=$(restricted); echo "restricted_by_normal=$r"
+  [ "$(himmel)" = 0 ] && [ "$r" != yes ] && echo "PAYPAY_ICON=OK" || echo "PAYPAY_ICON=NG"
+  home; sleep 34
+  echo "after_paypay=$(en)"
 fi
-svc=$(en); echo "after_paypay=$svc"
+
+echo "--- selfupdate"
+for p in $P $C; do
+  pm path $p >/dev/null 2>&1 || continue
+  am start -n $p/.MainActivity >/dev/null; sleep 4
+  v1=$(ver $p); logcat -c
+  cmd jobscheduler run -f $p 2
+  sleep 20
+  logcat -d | grep -iE "PackageInstallerSession|MIUILOG|install.*(den|abort|block|reject)|install status|jp.himmel.*install" | cut -c1-260 | tail -14
+  echo "focus=$(focus)"
+  echo "$p $v1 -> $(ver $p)"
+done
+home; sleep 5
+
 echo "--- opera"
-pm list packages | grep -i opera
 O=
 for x in com.opera.browser com.opera.gx com.opera.mini.native com.opera.browser.beta com.opera.mini.native.beta; do
   pm path $x >/dev/null 2>&1 && O=$x && break
 done
-echo "use=$O $(dumpsys package $O | grep -m1 versionName)"
 [ -z "$O" ] && { echo "RESULT=NO_OPERA"; exit 0; }
-input keyevent KEYCODE_WAKEUP
+echo "use=$O enabled=$(en)"
 logcat -c
-am start -a android.intent.action.VIEW -d https://example.org/ -p $O >/dev/null
-sleep 7
-screencap -p $D/allowed.png
-echo "--- allowed test"
+am start -a android.intent.action.VIEW -d https://example.org/ -p $O >/dev/null; sleep 7
 logcat -d -s SiteBlock:I | grep "BLOCK" && echo "ALLOWED=NG" || echo "ALLOWED=OK"
-am start -a android.intent.action.VIEW -d https://example.com/ -p $O >/dev/null
-sleep 6
-screencap -p $D/blocked.png
-echo "--- block test"
+am start -a android.intent.action.VIEW -d https://example.com/ -p $O >/dev/null; sleep 3
+screencap -p $D/blocked.png; sleep 4
 logcat -d -s SiteBlock:I | grep "BLOCK example.com" && echo "RESULT=OK" || echo "RESULT=NG"
-am force-stop $O
-# アドレス欄の部品名の確認（dumpはユーザー補助を一時停止させるので最後に行う）
-am start -a android.intent.action.VIEW -d https://example.org/ -p $O >/dev/null
-sleep 5
-uiautomator dump $D/ui.xml >/dev/null 2>&1
-echo "--- url bar"
-tr '>' '\n' < $D/ui.xml | grep "example.org" | head -5
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
-# 自動更新が実機で働くか：更新確認をその場で1回動かす
-echo "--- selfupdate"
-for p in $P $C; do
-  pm path $p >/dev/null 2>&1 || continue
-  v1=$(dumpsys package $p 2>/dev/null | grep -m1 -o "versionCode=[0-9]*")
-  am start -n $p/.MainActivity >/dev/null; sleep 4
-  logcat -c
-  cmd jobscheduler run -f $p 2
-  sleep 25
-  logcat -d | grep -iE "PackageInstallerSession|MIUILOG|InstallerNew|install.*(den|abort|block|reject)|jp.himmel.*install" | cut -c1-260 | tail -14
-  echo "focus=$(dumpsys window 2>/dev/null | grep -m1 mCurrentFocus)"
-  echo "$p $v1 -> $(dumpsys package $p 2>/dev/null | grep -m1 -o "versionCode=[0-9]*")"
-done
-logcat -d -s SiteBlock:I ClaudeBtn:I | grep -E "install status|update" | tail -4
-sleep 3
-am start -n $P/.MainActivity >/dev/null
-sleep 3
+home; sleep 3
+am start -n $P/.MainActivity >/dev/null; sleep 3
 dumpsys accessibility | grep -q "$P" && echo "SERVICE=OK" || echo "SERVICE=NG"

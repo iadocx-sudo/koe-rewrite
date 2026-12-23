@@ -27,7 +27,6 @@ jobs:
           Case fresh @{} 'done' 2
           Case deny1 @{deny=1; slow=5} 'done' 3
           Case secoff @{sec=2} 'done' 2
-          Case drop @{sec=3; drop=2} 'done' 2
           Case manual @{deny=9; manual=1} 'done' 2
           Case already @{siteblock=36; claudebtn=41} 'done' 0
           Case fail @{deny=9} 'install_failed' 1

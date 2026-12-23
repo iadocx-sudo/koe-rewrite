@@ -38,19 +38,9 @@ function WaitPhone {
 WaitPhone
 $null = Adb devices
 
-# 「USBデバッグ（セキュリティ設定）」がONになるまで待つ（切替時に接続が一瞬切れるので、つながり直しも待つ）
-$told = $false
-while ($true) {
-  WaitPhone
-  $k = & $adb shell input keyevent KEYCODE_WAKEUP 2>&1 | Out-String
-  if ($LASTEXITCODE -eq 0 -and $k -notmatch 'INJECT_EVENTS|SecurityException|no devices|offline') { break }
-  if (!$told -and $k -match 'INJECT_EVENTS|SecurityException') {
-    'security_setting_off' | Out-File $log -Append -Encoding utf8
-    Write-Host '      スマホの開発者オプションで「USBデバッグ（セキュリティ設定）」をONにしてください。ONになるまで待ちます。' -ForegroundColor Yellow; $told = $true
-  }
-  Start-Sleep 3
-}
-'security_setting_on' | Out-File $log -Append -Encoding utf8
+# 「USBデバッグ（セキュリティ設定）」はOFFでもよい（状態だけ記録）
+$k = & $adb shell input keyevent KEYCODE_WAKEUP 2>&1 | Out-String
+$(if ($k -match 'INJECT_EVENTS|SecurityException') { 'security_setting_off' } else { 'security_setting_on' }) | Out-File $log -Append -Encoding utf8
 
 # 参考記録：USB経由インストール等の実際の状態と、警告の秒数に関わる設定の有無
 $null = Adb shell "getprop | grep -iE 'adbin|hyper.*version|miui.*version'; settings list global | grep -iE 'adb|install|countdown|intercept'; settings list secure | grep -iE 'install|countdown|intercept'"
@@ -92,7 +82,7 @@ foreach ($a in $apps) {
 
 Write-Host ''
 WaitPhone
-Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。3分ほどスマホに触らないでください。'
+Write-Host '[3/3] 設定とテスト中です。途中でPayPayとOperaが自動で開きます（支払い操作はしません）。4分ほどスマホに触らないでください。'
 $null = Adb push siteblock_setup.sh /data/local/tmp/siteblock_setup.sh
 $r = Adb shell 'sh /data/local/tmp/siteblock_setup.sh'
 $null = Adb pull /data/local/tmp/siteblock result
