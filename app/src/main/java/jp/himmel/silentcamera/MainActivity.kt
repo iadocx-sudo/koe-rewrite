@@ -572,6 +572,8 @@ class MainActivity : ComponentActivity() {
         val i = Intent(if (u.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).setType("image/jpeg")
         if (u.size > 1) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, u) else i.putExtra(Intent.EXTRA_STREAM, u[0])
         i.clipData = clip(u)
+        // 同じ内容の共有とみなされると、相手のアプリが前に出るだけで写真が届かない
+        i.identifier = files.joinToString { it.name }
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return try {
             startActivity(if (pkg != null) i.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else Intent.createChooser(i, "共有"))
