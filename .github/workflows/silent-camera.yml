@@ -19,7 +19,7 @@ jobs:
         with: { gradle-version: "8.9" }
       - name: Build
         run: |
-          gradle :app:assembleRelease :fakeclaude:assembleDebug --no-daemon --stacktrace
+          gradle :app:assembleRelease :fakeclaude:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk silent-camera.apk
           ls -la silent-camera.apk
           echo ${{ github.run_number }} > version.txt

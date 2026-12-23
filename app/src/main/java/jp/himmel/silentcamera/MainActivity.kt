@@ -382,7 +382,7 @@ class MainActivity : ComponentActivity() {
             }
             showZoom(p)
             showPanel(null)
-            if (mode == Mode.PRO) { showPro(); applyPro() }
+            if (mode == Mode.PRO) { showPro(); applyPro() } else clearPro()
         } catch (e: Exception) {
             Log.w(TAG, "bind", e)
             if (prefs.getBoolean("high", false)) { prefs.edit().putBoolean("high", false).apply(); bind() }
@@ -756,6 +756,11 @@ class MainActivity : ComponentActivity() {
             b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, focus)
         }
         try { Camera2CameraControl.from(c.cameraControl).setCaptureRequestOptions(b.build()) } catch (e: Exception) { Log.w(TAG, "pro", e) }
+    }
+    /** プロで固定した値は、カメラ側に残って他のモードにも効いてしまうので消す */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun clearPro() {
+        try { camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() } } catch (e: Exception) { Log.w(TAG, "pro", e) }
     }
     private var autoIso = 100
     private var autoExpo = 10_000_000L

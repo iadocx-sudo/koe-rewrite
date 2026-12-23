@@ -90,7 +90,7 @@ C0=$(count); find_ 撮影; set -- $(cat xy.txt); adb shell input swipe $1 $2 $1 
 echo "### プロ・ドキュメント・ポートレート・ビデオ"
 tap プロ; sleep 5; shot pro
 find_ 調整; set -- $(cat xy.txt); adb shell input tap $1 $2; sleep 3; shot pro_iso; C0=$(count); tap 撮影; sleep 8; test $(count) = $((C0+1))
-tap ドキュメント; sleep 5; tap 撮影; sleep 8; shot doc; tap カラーで使う; sleep 6; test $(count) = $((C0+2)); log | grep CORNERS
+tap ドキュメント; sleep 6; shot after_pro; tap 撮影; sleep 8; shot doc; tap カラーで使う; sleep 6; test $(count) = $((C0+2)); log | grep CORNERS
 F=$(adb shell ls /sdcard/DCIM/Camera | grep IMG_ | tail -1 | tr -d '\r'); adb pull /sdcard/DCIM/Camera/$F shots/p_doc.jpg
 tap ポートレート; sleep 5; shot portrait; tap 撮影; sleep 14; test $(count) = $((C0+3))
 tap ビデオ; sleep 6; A0=$(players); tap 録画開始; sleep 5; shot video; tap 録画停止; sleep 5; A1=$(players); echo "VPLAYERS $A0 $A1"; test "$A0" = "$A1"
@@ -103,4 +103,11 @@ adb shell input keyevent KEYCODE_HOME; adb shell cmd statusbar add-tile $PK/.Cam
 adb shell cmd statusbar click-tile $PK/.CamTile; sleep 6
 adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep $PK
 adb logcat -d -b crash | tee crash.txt; ! grep -q $PK crash.txt
+echo "### 加工（人物のぼかし・書類の補正）"
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | tee inst.txt
+for f in portrait doc; do adb pull /sdcard/Android/data/$PK/files/$f.jpg shots/p_$f.jpg || true; done
+adb logcat -d -s ImgTest:I | tail -5
+grep -q "^OK (" inst.txt
 echo ALL_PASSED
