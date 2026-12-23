@@ -57,7 +57,7 @@ adb shell am start -n $K/.SettingsActivity; sleep 3; adb exec-out screencap -p >
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep "自動更新：ON"
 montage shots/1pay.png shots/2normal.png shots/2claude.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 9x1 -geometry 360x+6+0 test-shots.png
 echo "=== 6 PC setup script"
-curl -sfL -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/iadocx-sudo/koe-rewrite/contents/tools/siteblock_setup.sh?ref=site-block" -o s.sh
+curl -sfL --retry 5 https://raw.githubusercontent.com/iadocx-sudo/koe-rewrite/site-block/tools/siteblock_setup.sh -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService
 adb push s.sh /data/local/tmp/s.sh; adb shell sh /data/local/tmp/s.sh | tee setup.txt
 grep -q "PAYPAY_OFF=OK" setup.txt; grep -q "PAYPAY_BACK=OK (3)" setup.txt; grep -q "PAYPAY_ICON=OK" setup.txt
