@@ -32,6 +32,11 @@ adb shell input keyevent KEYCODE_VOLUME_DOWN; sleep 7
 A1=$(players); adb shell dumpsys audio > audio_after.txt
 echo "PLAYERS before=$A0 after=$A1"
 test "$A0" = "$A1"
+# 検査そのものの確認：音の出る通知を出すと、数が増えること
+adb shell cmd notification post tg "音の確認"; sleep 4
+adb shell dumpsys audio | grep -iE 'new player' | tail -8
+echo "PLAYERS control=$(players)"
+adb shell cmd statusbar collapse
 test "$(count)" = 2
 F=$(adb shell ls /sdcard/DCIM/Camera | grep IMG_ | head -1 | tr -d '\r')
 adb pull /sdcard/DCIM/Camera/$F shots/photo.jpg
@@ -61,3 +66,4 @@ adb shell pm clear $PK
 adb shell am start -W -n $PK/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/perm.png
 adb logcat -d -b crash | tee crash.txt; ! grep -q $PK crash.txt
+montage shots/{main,after,front,tile,from_tile,perm}.png -tile 6x1 -geometry 400x+6+0 test-shots.png

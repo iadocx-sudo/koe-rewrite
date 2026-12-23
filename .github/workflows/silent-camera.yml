@@ -60,3 +60,4 @@ jobs:
           files: |
             silent-camera.apk
             version.txt
+            test-shots.png
