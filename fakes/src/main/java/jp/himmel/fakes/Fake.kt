@@ -40,7 +40,7 @@ class Fake : Activity() {
             "usage" -> {
                 setContentView(page(Color.RED, "使用状況"))
                 Handler(Looper.getMainLooper()).postDelayed({ if (stack.last() == "usage")
-                    setContentView(page(Color.RED, "使用状況", "現在のセッション", "$pct% 使用済み", "午後11:59にリセットされます", "週間制限", "すべてのモデル", "32% 使用済み")) }, 600)
+                    setContentView(page(Color.RED, "使用状況", "現在のセッション", "$pct% 使用済み", java.text.SimpleDateFormat("ah:mm", java.util.Locale.JAPAN).format(System.currentTimeMillis() + 85 * 60_000L) + "にリセットされます", "週間制限", "すべてのモデル", "32% 使用済み")) }, 600)
             }
         }
     }

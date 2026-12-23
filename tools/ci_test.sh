@@ -37,5 +37,11 @@ echo "=== 4 no repeat within 5min"
 adb logcat -c; adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 6
 if adb logcat -d -s Fake:I | grep "PAGE usage"; then echo NG; exit 1; fi
 adb shell am start -n $C/.MainActivity; sleep 3; adb exec-out screencap -p > shots/4main.png
-montage shots/1pay.png shots/f0.png shots/f8.png shots/3after.png shots/4main.png -tile 5x1 -geometry 360x+6+0 test-shots.png
+echo "=== 5 label"
+adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 3; adb exec-out screencap -p > shots/5week.png
+D=$(adb shell wm density | grep -o '[0-9]*' | tail -1); WH=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${WH%x*}; H=${WH#*x}
+X=$((W - 44*D/160)); for up in 47 71; do Y=$((H - up*D/160)); adb shell input swipe $X $Y $X $Y 900; sleep 1; done
+adb exec-out screencap -p > shots/5time.png
+for n in week time; do convert shots/5$n.png -gravity SouthEast -crop $((130*D/160))x$((130*D/160))+0+0 +repage -resize 360x shots/c$n.png; done
+montage shots/1pay.png shots/f0.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png -tile 7x1 -geometry 360x+6+0 test-shots.png
 echo ALL_PASSED

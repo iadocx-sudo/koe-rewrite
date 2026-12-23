@@ -19,7 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * ↑ボタンの上に「40% 週残94%」または「40% 残31分」を出す（長押しで切替）。
+ * ↑ボタンの上に「40% 週6%」または「40% 残り1時25分」を出す（長押しで切替）。
  * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信は無し。残り分の表示中だけ1分ごとに文字を書き換える。
  * 更新は、表示をタップした時と、5分以上たった後に「Claudeを開いた時」「送信してキーボードが閉じた時」。
  * 自動更新は直前の画面の写しで覆って行い、切り替わりを見せない。入力中・音声入力中・キーボード表示中は行わない。
@@ -49,29 +49,34 @@ class UsageBadge(private val svc: AccessibilityService) {
         return if (h > dp(20)) h else dp(48)
     }
 
-    fun show() {
-        if (!sp.getBoolean("on", true)) { hide(); return }
+    /** 置き場所。幅は固定で、2行の時だけ上に伸ばす */
+    private fun place(two: Boolean): WindowManager.LayoutParams {
         val (sw, sh) = screen()
-        val opened = view == null
-        val w = dp(if (ageText().isEmpty()) 80 else 112); val h = dp(26)
-        val lp = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        val w = dp(80); val h = dp(if (two) 34 else 26)
+        return WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = sw - w - dp(4); y = sh - navH() - h - dp(10)
             if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
         }
+    }
+
+    fun show() {
+        if (!sp.getBoolean("on", true)) { hide(); return }
+        val opened = view == null
         if (view == null) {
             val v = TextView(svc).apply {
-                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP); setPadding(dp(5), 0, dp(5), 0); gravity = Gravity.CENTER; setTextColor(Color.WHITE); maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP); setPadding(dp(5), 0, dp(5), 0); gravity = Gravity.CENTER; setTextColor(Color.WHITE); maxLines = 2; includeFontPadding = false
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply { cornerRadius = dp(13).toFloat() }
                 setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onTap() }
                 setOnLongClickListener { sp.edit().putInt("mode", 1 - sp.getInt("mode", 0)).apply(); render(); true }
             }
-            try { wm.addView(v, lp); view = v } catch (_: Exception) {}
-        } else try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
-        if (!reading) { readScreen(); render() }
+            try { wm.addView(v, place(false)); view = v } catch (_: Exception) {}
+        }
+        if (!reading) readScreen()
+        render()
         val k = keyboard()
         if (opened) plan(1500) else if (kb && !k) plan(3000)
         if (k) main.removeCallbacks(auto)
@@ -95,9 +100,10 @@ class UsageBadge(private val svc: AccessibilityService) {
         val valid = pct >= 0 && now < reset
         v.text = when {
             reading -> "読取中…"
-            valid -> UsageParser.label(pct, sp.getInt("week", -1), reset, sp.getBoolean("known", false), mode, now) + ageText()
+            valid -> UsageParser.label(pct, sp.getInt("week", -1), reset, sp.getBoolean("known", false), mode, sp.getLong("at", 0L), now)
             else -> "％を確認"
         }
+        try { wm.updateViewLayout(v, place(v.text.contains('\n'))) } catch (_: Exception) {}
         (v.background as? GradientDrawable)?.setColor(Color.parseColor(
             when { valid && pct >= 90 -> "#E0C0392B"; valid && pct >= 70 -> "#E0B9770E"; else -> "#CC5A4A44" }))
         // 表示中だけ1分ごとに文字（残り分・何分前）を書き換える
@@ -144,8 +150,6 @@ class UsageBadge(private val svc: AccessibilityService) {
         reading = true; render()
         poll(System.currentTimeMillis() + 8000, fromSettings, false)
     }
-
-    private fun ageText() = UsageParser.age(sp.getLong("at", 0L), System.currentTimeMillis())
 
     // ---------------- 自動更新（切り替わりを見せない） ----------------
 

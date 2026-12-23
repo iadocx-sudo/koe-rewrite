@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         col.addView(head("PayPayを使うとき"))
         col.addView(note("ホーム画面に「PayPayを開く」アイコンを置いて、そこから開いてください。こえリライト・Claudeボタン・サイトブロックの補助を自動でOFFにしてから開き、PayPayを離れて約20秒でONに戻します。\nいつものPayPayアイコンから開いた場合も自動でOFFにしますが、制限画面が一度出ることがあります（ホームに戻って開き直せば使えます）。\n使用状況へのアクセス：" + (if (Pause.canSeeApps(this)) "許可済み" else "未許可（5分で自動的にONへ戻します）")))
         col.addView(head("④ 5時間枠の使用率"))
-        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週の残り：「40% 週残94%」\n・回復まで：「40% 残31分」\n前回の確認から5分以上たっていれば、Claudeを開いた時と送信後（キーボードを閉じた時）に自動で更新します。更新中は画面を約1〜2秒静止させ、切り替わりは見えません。10分以上前の数字には「○分前」と付きます。70%で黄、90%で赤。"))
+        col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週も表示：「40% 週6%」（どちらも使った割合）\n・回復まで：「40% 残り1時25分」\n前回の確認から5分以上たっていれば、Claudeを開いた時と送信後（キーボードを閉じた時）に自動で更新します。更新中は画面を約1〜2秒静止させ、切り替わりは見えません。10分以上前の数字には「○分前」と付きます。70%で黄、90%で赤。"))
         col.addView(CheckBox(this).apply {
             text = "使用率を自動で更新する"
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         })
         col.addView(android.widget.RadioGroup(this).apply {
             val u = getSharedPreferences("usage2", MODE_PRIVATE)
-            listOf("5時間枠 ＋ 今週の残り％", "5時間枠 ＋ 回復までの残り分").forEachIndexed { i, t ->
+            listOf("5時間枠 ＋ 今週の使用率", "5時間枠 ＋ 回復までの残り時間").forEachIndexed { i, t ->
                 addView(android.widget.RadioButton(this@MainActivity).apply { id = i + 1; text = t })
             }
             check(u.getInt("mode", 0) + 1)

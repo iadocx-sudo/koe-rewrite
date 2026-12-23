@@ -26,13 +26,23 @@ class UsageParserTest {
     @Test fun otherScreen() = assertNull(UsageParser.parse(listOf("チャット", "売上40%"), at(12, 0)))
 
     private fun label(t: List<String>, mode: Int, now: Long) =
-        UsageParser.parse(t, now)!!.let { UsageParser.label(it.pct, it.week, it.resetAt, it.resetKnown, mode, now) }
-    @Test fun weekLabel() = assertEquals("40% 週残94%", label(shot, 0, at(12, 39)))
-    @Test fun minutesLabel() = assertEquals("40% 残31分", label(shot, 1, at(12, 39)))
-    @Test fun lastMinute() = assertEquals("40% 残1分", label(shot, 1, at(13, 9) + 59_000))
+        UsageParser.parse(t, now)!!.let { UsageParser.label(it.pct, it.week, it.resetAt, it.resetKnown, mode, now, now) }
+    @Test fun weekLabel() = assertEquals("40% 週6%", label(shot, 0, at(12, 39)))
+    @Test fun minutesLabel() = assertEquals("40%\n残り31分", label(shot, 1, at(12, 39)))
+    @Test fun lastMinute() = assertEquals("40%\n残り1分", label(shot, 1, at(13, 9) + 59_000))
     @Test fun unknownIsNotGuessed() {
         val t = listOf("現在のセッション", "0% 使用済み")
-        assertEquals("0% 残?", label(t, 1, at(12, 0))); assertEquals("0% 週残?", label(t, 0, at(12, 0)))
+        assertEquals("0%\n残り?", label(t, 1, at(12, 0))); assertEquals("0% 週?", label(t, 0, at(12, 0)))
+    }
+    @Test fun hours() {
+        val m = 60_000L
+        assertEquals("1時25分", UsageParser.remain(85 * m)); assertEquals("3時42分", UsageParser.remain(222 * m))
+        assertEquals("1時間", UsageParser.remain(60 * m)); assertEquals("59分", UsageParser.remain(59 * m)); assertEquals("5時間", UsageParser.remain(300 * m))
+    }
+    @Test fun oldNumber() {
+        val n = at(12, 0); val a = n - 25 * 60_000L
+        assertEquals("40% 週6%\n25分前", UsageParser.label(40, 6, n + 85 * 60_000L, true, 0, a, n))
+        assertEquals("40% 25分前\n残り1時25分", UsageParser.label(40, 6, n + 85 * 60_000L, true, 1, a, n))
     }
     @Test fun ageLabel() {
         val n = at(12, 0)

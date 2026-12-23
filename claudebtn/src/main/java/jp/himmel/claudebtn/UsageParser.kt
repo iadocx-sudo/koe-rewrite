@@ -56,8 +56,19 @@ object UsageParser {
         return if (at <= 0 || m < 10) "" else if (m < 60) " ${m}分前" else " ${m / 60}時間前"
     }
 
-    /** 表示文字。mode 0 = 週の残り％ / 1 = 回復までの残り分 */
-    fun label(pct: Int, week: Int, resetAt: Long, resetKnown: Boolean, mode: Int, now: Long): String =
-        if (mode == 0) "$pct% 週残" + (if (week >= 0) "${100 - week}%" else "?")
-        else "$pct% 残" + (if (resetKnown) "${(resetAt - now + 59_999) / 60_000}分" else "?")
+    /** 回復までの残り。「1時25分」「2時間」「31分」 */
+    fun remain(ms: Long): String {
+        val m = (ms + 59_999) / 60_000
+        return when { m < 60 -> "${m}分"; m % 60 == 0L -> "${m / 60}時間"; else -> "${m / 60}時${m % 60}分" }
+    }
+
+    /**
+     * 表示文字。mode 0 = 5時間枠と週の使用率（どちらも使った量） / 1 = 5時間枠と回復までの残り時間。
+     * 横に伸ばすと下のタブのアイコンに被るので、長くなる時は2行にする。
+     */
+    fun label(pct: Int, week: Int, resetAt: Long, resetKnown: Boolean, mode: Int, at: Long, now: Long): String {
+        val old = age(at, now)
+        return if (mode == 0) "$pct% 週" + (if (week >= 0) "$week%" else "?") + (if (old.isEmpty()) "" else "\n" + old.trim())
+        else "$pct%$old\n残り" + (if (resetKnown) remain(resetAt - now) else "?")
+    }
 }
