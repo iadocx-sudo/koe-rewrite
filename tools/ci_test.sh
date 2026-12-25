@@ -151,6 +151,13 @@ echo "-- 上書き更新・停止の後の自動復帰"
 adb shell input keyevent KEYCODE_HOME
 adb install -r silent-camera.apk; sleep 12; two; top | grep $PK
 adb shell am force-stop $PK; sleep 2; openapp; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 2; two; top | grep $PK
+echo "-- カメラを閉じた直後に止められても、見回りが戻す（スワイプで閉じた場合）"
+openapp; sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell settings put secure enabled_accessibility_services com.example/.none; sleep 1; adb shell am kill $PK; sleep 1; adb shell pidof $PK || echo "KILLED"
+sleep 20; log | grep POWER | tail -3; adb shell settings get secure enabled_accessibility_services | grep PowerButton
+two; top | grep $PK
+echo "-- 最近のアプリの一覧に残らない"
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell dumpsys activity recents | grep -A25 'Visible recent tasks' | grep $PK && { echo "NG recents"; exit 1; }
 adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
 echo "### 加工（人物のぼかし・書類の補正）"
 adb install -r app/build/outputs/apk/debug/app-debug.apk

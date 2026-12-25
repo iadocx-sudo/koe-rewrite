@@ -88,11 +88,29 @@ object Keeper {
     private fun paused(c: Context) =
         Settings.Global.getLong(c.contentResolver, "himmel_a11y_pause_until", 0L) > System.currentTimeMillis()
 
+    private var busy = false
+
+    /**
+     * HyperOSは、「最近のアプリ」からスワイプで閉じるとアプリごと止め、補助サービスも戻さない（SwipeUpClean）。
+     * 画面を離れるたびに見回りを予約しておく。予約は、アプリが止められても残る。
+     */
+    fun soon(c: Context) {
+        val js = c.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+        if (!PowerButton.chosen(c)) return
+        longArrayOf(3, 10, 30, 90, 300).forEachIndexed { n, s ->
+            try {
+                js.schedule(android.app.job.JobInfo.Builder(10 + n, ComponentName(c, WatchJob::class.java))
+                    .setMinimumLatency(s * 1000).setOverrideDeadline(s * 1000 + 1500).build())
+            } catch (e: Exception) { Log.w(TAG, "soon", e) }
+        }
+    }
+
     fun check(c: Context, done: () -> Unit = {}) {
-        if (PowerButton.instance != null || !PowerButton.chosen(c) || !canWrite(c) || paused(c)) { done(); return }
+        if (busy || PowerButton.instance != null || !PowerButton.chosen(c) || !canWrite(c) || paused(c)) { done(); return }
         val r = c.contentResolver
         fun others() = (Settings.Secure.getString(r, LIST) ?: "").split(':').filter { it.isNotBlank() && !it.startsWith(c.packageName + "/") }
         val h = Handler(Looper.getMainLooper())
+        busy = true
         try {
             Settings.Secure.putString(r, LIST, others().joinToString(":"))
             h.postDelayed({
@@ -102,9 +120,17 @@ object Keeper {
                     Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
                     Log.i(TAG, "POWER revived")
                 } catch (e: Exception) { Log.w(TAG, "revive", e) }
-                h.postDelayed({ done() }, 1500)
+                h.postDelayed({ busy = false; done() }, 1500)
             }, 400)
-        } catch (e: Exception) { Log.w(TAG, "revive", e); done() }
+        } catch (e: Exception) { Log.w(TAG, "revive", e); busy = false; done() }
+    }
+}
+
+/** どんなきっかけで動き出しても（タイル、更新の確認など）、2回押しの見張りが止まっていれば戻す */
+class App : android.app.Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Handler(Looper.getMainLooper()).postDelayed({ Keeper.check(this) }, 2500)
     }
 }
 

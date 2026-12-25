@@ -259,6 +259,8 @@ class MainActivity : ComponentActivity() {
         ui.postDelayed(qrLoop, 1500)
     }
 
+    override fun onPause() { super.onPause(); Keeper.soon(this) }
+
     override fun onStop() {
         visible = false
         prefs.edit().putLong("left", System.currentTimeMillis()).apply()
