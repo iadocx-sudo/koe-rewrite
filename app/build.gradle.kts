@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = runNumber
-        versionName = "2.0.$runNumber"
+        versionName = "2.1.$runNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64は試験用
     }

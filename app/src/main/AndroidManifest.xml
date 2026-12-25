@@ -17,6 +17,7 @@
 
     <queries>
         <package android:name="com.anthropic.claude" />
+        <package android:name="com.android.camera" />
         <package android:name="com.google.android.googlequicksearchbox" />
         <intent>
             <action android:name="android.intent.action.SEND" />

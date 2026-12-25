@@ -86,7 +86,14 @@ openapp; tap その他; sleep 1; tap "渡した写真・残さない写真（3�
 tap 写真を残すか; sleep 1
 
 echo "### 縦横比・フィルター・明るさ・タイマー"
-tap 縦横比; sleep 4; shot r916; tap 縦横比; sleep 4; tap フィルター; sleep 1; tap モノクロ; sleep 2; shot mono
+tap 縦横比; sleep 4; shot r916
+C0=$(count); tap 縦横比; sleep 5; shot full; tap 撮影; sleep 8; shot full2; test $(count) = $((C0+1))
+F=$(adb shell ls /sdcard/DCIM/Camera | grep IMG_ | tail -1 | tr -d '\r'); adb pull /sdcard/DCIM/Camera/$F shots/p_full.jpg
+python3 -c "
+import subprocess;w,h=sorted(map(int,subprocess.check_output(['identify','-format','%w %h','shots/p_full.jpg']).split()))
+S=sorted(map(int,'$(adb shell wm size | tail -1 | sed 's/.*: //' | tr x ' ' | tr -d '\r')'.split()));print('FULLSIZE',w,h,S);assert abs(w/h-S[0]/S[1])<0.01"
+adb shell rm /sdcard/DCIM/Camera/$F
+tap ポートレート; sleep 5; tap ドキュメント; sleep 5; shot full_doc; tap 写真; sleep 5; tap 縦横比; sleep 4; tap フィルター; sleep 1; tap モノクロ; sleep 2; shot mono
 tap フィルター; sleep 1; tap タイマー; sleep 1; tap 撮影; sleep 2; shot timer; sleep 8; want 2
 F=$(adb shell ls /sdcard/DCIM/Camera | grep IMG_ | tail -1 | tr -d '\r'); adb pull /sdcard/DCIM/Camera/$F shots/p_mono.jpg
 identify shots/p_mono.jpg; python3 -c "
@@ -134,6 +141,10 @@ echo "-- 1回だけでは開かない"
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am broadcast -a android.intent.action.KEYCODE_POWER_UP; sleep 4; top | grep -q $PK && { echo "NG single"; exit 1; }
 echo "-- 画面オフから：点灯して開く"
 adb shell input keyevent KEYCODE_SLEEP; sleep 6; two; top | grep $PK; adb shell dumpsys power | grep -m1 mWakefulness= | grep Awake
+echo "-- 消す→すぐつける（1回押し×2）では開かない"
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell "cmd input keyevent KEYCODE_SLEEP; cmd input keyevent KEYCODE_WAKEUP; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null"; sleep 5
+log | grep POWER | tail -3; top | grep -q $PK && { echo "NG off-on"; exit 1; }
 echo "-- 上書き更新・停止の後の自動復帰"
 adb shell input keyevent KEYCODE_HOME
 adb install -r silent-camera.apk; sleep 12; two; top | grep $PK

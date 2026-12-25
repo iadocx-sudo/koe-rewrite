@@ -30,12 +30,18 @@ class PowerButton : AccessibilityService() {
         const val OURS = "google_pay"
         const val UP = "android.intent.action.KEYCODE_POWER_UP"
         private const val GAP = 500L
+        /** 本当の2回押しなら、画面は消えない（1回目で消えるのは、別々の1回押しのとき） */
+        private const val AFTER_OFF = 1200L
 
         /** 本人がスマホの設定で標準カメラに戻したら、こちらは動かない */
         fun chosen(c: Context) = try { Settings.System.getString(c.contentResolver, KEY) == OURS } catch (_: Exception) { false }
     }
 
     private var last = 0L
+    private var offAt = -AFTER_OFF
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { offAt = SystemClock.elapsedRealtime() }
+    }
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = SystemClock.elapsedRealtime()
@@ -43,6 +49,8 @@ class PowerButton : AccessibilityService() {
             if (gap > GAP) { last = now; return }
             last = 0
             if (!chosen(c)) return
+            // 「消す」「つける」を続けて1回ずつ押した場合。合図は最大0.5秒ほどまとめて届くので、間隔だけでは見分けられない
+            if (now - offAt < AFTER_OFF) { Log.i(TAG, "POWER ignored off=${now - offAt}"); return }
             Log.i(TAG, "POWER x2 gap=$gap")
             try {
                 startActivity(Intent(this@PowerButton, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -54,11 +62,17 @@ class PowerButton : AccessibilityService() {
         val f = IntentFilter(UP).apply { priority = IntentFilter.SYSTEM_HIGH_PRIORITY }
         try { unregisterReceiver(rx) } catch (_: Exception) {}
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_EXPORTED) else registerReceiver(rx, f)
+        try { unregisterReceiver(screen) } catch (_: Exception) {}
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF))
         instance = this
         Log.i(TAG, "POWER ready chosen=${chosen(this)}")
     }
 
-    private fun off() { instance = null; try { unregisterReceiver(rx) } catch (_: Exception) {} }
+    private fun off() {
+        instance = null
+        try { unregisterReceiver(rx) } catch (_: Exception) {}
+        try { unregisterReceiver(screen) } catch (_: Exception) {}
+    }
     override fun onUnbind(i: Intent?): Boolean { off(); return super.onUnbind(i) }
     override fun onDestroy() { off(); super.onDestroy() }
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}

@@ -108,6 +108,7 @@ const val TAG = "SilentCam"
 const val CLAUDE = "com.anthropic.claude"
 private const val YELLOW = 0xFFFFC94D.toInt()
 private const val DARK = 0xFF2A2A2A.toInt()
+private const val FULL = 3
 
 enum class Mode(val label: String) {
     PRO("プロ"), VIDEO("ビデオ"), PHOTO("写真"), PORTRAIT("ポートレート"), DOC("ドキュメント"), NIGHT("夜景")
@@ -123,6 +124,12 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var root: FrameLayout
     private lateinit var area: FrameLayout
+    private lateinit var back: FrameLayout
+    private lateinit var mid: FrameLayout
+    private lateinit var ctl: FrameLayout
+    private lateinit var col: LinearLayout
+    private lateinit var shades: List<View>
+    private var bars = androidx.core.graphics.Insets.NONE
     private lateinit var finder: PreviewView
     private lateinit var blink: View
     private lateinit var ring: View
@@ -728,6 +735,7 @@ class MainActivity : ComponentActivity() {
         btn("カラーで使う", true) { use(false) }
         box.addView(row)
         box.tag = f
+        box.setPadding(bars.left, bars.top, bars.right, bars.bottom)
         root.addView(box, FrameLayout.LayoutParams(-1, -1))
         cropper = box
     }
@@ -900,10 +908,20 @@ class MainActivity : ComponentActivity() {
         }
     )
 
+    /** 全画面：画面と同じ縦横比（写真は左右を切った縦長になる）。ビデオとドキュメントは対象外 */
+    private fun full() = mode != Mode.VIDEO && mode != Mode.DOC && prefs.getInt("ratio", 0) == FULL
+    private fun screen(): Pair<Int, Int> {
+        if (root.width > 0 && root.height > root.width) return root.width to root.height
+        if (Build.VERSION.SDK_INT >= 30) windowManager.maximumWindowMetrics.bounds.let {
+            if (it.height() > it.width()) return it.width() to it.height()
+        }
+        return 9 to 20
+    }
+
     private fun ratio(): Pair<Int, Int> = when {
         mode == Mode.VIDEO -> 9 to 16
         mode == Mode.DOC -> 3 to 4
-        else -> when (prefs.getInt("ratio", 0)) { 1 -> 9 to 16; 2 -> 1 to 1; else -> 3 to 4 }
+        else -> when (prefs.getInt("ratio", 0)) { 1 -> 9 to 16; 2 -> 1 to 1; FULL -> screen(); else -> 3 to 4 }
     }
 
     private fun applyCrop() {
@@ -919,12 +937,26 @@ class MainActivity : ComponentActivity() {
         timerBtn.text = if (timer == 0) "" else "$timer"
         timerBtn.setTextColor(YELLOW)
         timerBtn.background = if (timer == 0) getDrawable(R.drawable.ic_timer)?.let { android.graphics.drawable.InsetDrawable(it, dp(11)) } else null
-        ratioBtn.text = ratio().let { "${it.first}:${it.second}" }
+        ratioBtn.text = if (full()) "全画面" else ratio().let { "${it.first}:${it.second}" }
+        layoutFull()
         ratioBtn.alpha = if (v || mode == Mode.DOC) 0.35f else 1f
         keepBtn.visibility = if (v) View.INVISIBLE else View.VISIBLE
         filterBtn.visibility = if (v || mode == Mode.DOC) View.GONE else View.VISIBLE
         grid.visibility = if (prefs.getBoolean("grid", false)) View.VISIBLE else View.GONE
         showShutter()
+    }
+
+    /** 全画面では映像を一番奥に敷き、ボタンを上に重ねる。それ以外は、映像を真ん中の枠に戻す */
+    private fun layoutFull() {
+        val f = full()
+        val home = if (f) back else mid
+        if (area.parent !== home) {
+            (area.parent as? ViewGroup)?.removeView(area)
+            home.addView(area, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        }
+        shades.forEach { it.setBackgroundColor(if (f) 0x59000000 else Color.TRANSPARENT) }
+        hint.setTextColor(if (f) Color.WHITE else 0xFF9E9E9E.toInt())
+        ctl.requestLayout()
     }
 
     private fun showShutter() {
@@ -1134,6 +1166,8 @@ class MainActivity : ComponentActivity() {
         sw(13, "位置情報を付ける", "gps", false)
         if (hasExt(ExtensionMode.HDR)) sw(14, "HDR", "hdr", false)
         if (hasExt(ExtensionMode.FACE_RETOUCH)) sw(15, "美肌", "beauty", false)
+        val stock = packageManager.getLaunchIntentForPackage("com.android.camera")
+        if (stock != null) m.menu.add(0, 5, 1, "標準カメラを開く（0.6倍など・音が出ます）")
         m.menu.add(0, 1, 1, "コントロールセンターに追加")
         if (!packageManager.canRequestPackageInstalls()) m.menu.add(0, 2, 1, "自動更新を許可")
         m.menu.add(0, 3, 1, "更新を確認")
@@ -1148,6 +1182,7 @@ class MainActivity : ComponentActivity() {
                     else askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 14 -> { flip("hdr", false); prefs.edit().putBoolean("beauty", false).apply(); bind() }
                 15 -> { flip("beauty", false); prefs.edit().putBoolean("hdr", false).apply(); bind() }
+                5 -> try { startActivity(stock) } catch (e: Exception) { toast("標準カメラを開けませんでした") }
                 1 -> offerTile(true)
                 2 -> startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                 3 -> thread { val r = Updater.run(applicationContext, false); runOnUiThread { toast(r) } }
@@ -1206,8 +1241,26 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        back = FrameLayout(this)
+        root.addView(back, FrameLayout.LayoutParams(-1, -1))
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        // 画面の端まで使う。ボタン類は、時刻や下のバーに重ならないよう内側に寄せる
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
+        window.isNavigationBarContrastEnforced = false
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
+            bars = i.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            col.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            cropper?.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            i
+        }
 
         // 上：フラッシュ｜タイマー｜比率｜残す・残さない｜画素数｜設定
         flashBtn = icon(0, "フラッシュ") {
@@ -1238,7 +1291,8 @@ class MainActivity : ComponentActivity() {
         }
         ratioBtn = word("縦横比") {
             if (mode != Mode.VIDEO && mode != Mode.DOC) {
-                prefs.edit().putInt("ratio", (prefs.getInt("ratio", 0) + 1) % 3).apply()
+                val n = when (prefs.getInt("ratio", 0)) { 0 -> 1; 1 -> FULL; FULL -> 2; else -> 0 }
+                prefs.edit().putInt("ratio", n).apply()
                 showTop(); area.requestLayout(); bind()
             }
         }
@@ -1282,8 +1336,9 @@ class MainActivity : ComponentActivity() {
         }
         evBtn = icon(R.drawable.ic_ev, "明るさ") { showPanel(if (panelKind == "ev") null else "ev") }.apply { background = oval(0x66000000) }
         filterBtn = icon(R.drawable.ic_filter, "フィルター") { showPanel(if (panelKind == "filter") null else "filter") }.apply { background = oval(0x66000000) }
-        area = object : FrameLayout(this) {
+        class Frame(val free: () -> Boolean) : FrameLayout(this) {
             override fun onMeasure(w: Int, h: Int) {
+                if (free()) { super.onMeasure(w, h); return }
                 val (a, b) = ratio()
                 var ww = MeasureSpec.getSize(w); val hh = MeasureSpec.getSize(h)
                 var height = ww * b / a
@@ -1291,20 +1346,23 @@ class MainActivity : ComponentActivity() {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(ww, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
             }
         }
+        area = Frame { full() }
         area.clipChildren = true
+        ctl = Frame { full() } // 映像の上の部品。全画面のときは、上下のボタンの間に収まる
         area.addView(finder, FrameLayout.LayoutParams(-1, -1))
         area.addView(grid, FrameLayout.LayoutParams(-1, -1))
         area.addView(blink, FrameLayout.LayoutParams(-1, -1))
         area.addView(ring, FrameLayout.LayoutParams(dp(68), dp(68)))
-        area.addView(infoText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+        ctl.addView(infoText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
         area.addView(countText, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        area.addView(qrChip, FrameLayout.LayoutParams(-2, dp(38), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(36) })
-        area.addView(zoomRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(12) })
-        area.addView(evBtn, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.START).apply { bottomMargin = dp(10); marginStart = dp(10) })
-        area.addView(filterBtn, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(10); marginEnd = dp(10) })
-        area.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(60); marginStart = dp(10); marginEnd = dp(10) })
-        val mid = FrameLayout(this)
+        ctl.addView(qrChip, FrameLayout.LayoutParams(-2, dp(38), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(36) })
+        ctl.addView(zoomRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(12) })
+        ctl.addView(evBtn, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.START).apply { bottomMargin = dp(10); marginStart = dp(10) })
+        ctl.addView(filterBtn, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(10); marginEnd = dp(10) })
+        ctl.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(60); marginStart = dp(10); marginEnd = dp(10) })
+        mid = FrameLayout(this)
         mid.addView(area, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        mid.addView(ctl, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         col.addView(mid, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -1355,7 +1413,8 @@ class MainActivity : ComponentActivity() {
 
         // 下2：モード
         modeRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(modeRow) }, LinearLayout.LayoutParams(-1, dp(38)))
+        val modes = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(modeRow) }
+        col.addView(modes, LinearLayout.LayoutParams(-1, dp(38)))
 
         // 下3：直前の写真｜シャッター｜前後切替
         thumb = icon(0, "直前の写真") {
@@ -1381,6 +1440,7 @@ class MainActivity : ComponentActivity() {
         bottom.addView(flip, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(36) })
         col.addView(bottom, LinearLayout.LayoutParams(-1, dp(100)))
 
+        shades = listOf(top, bar, modes, bottom)
         rotatables = listOf(flashBtn, timerBtn, ratioBtn, sizeBtn, more, thumb, flip, evBtn, filterBtn)
         setContentView(root, ViewGroup.LayoutParams(-1, -1))
         buildModes(); showTop(); showKeep()
