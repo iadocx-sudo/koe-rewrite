@@ -1252,9 +1252,6 @@ class MainActivity : ComponentActivity() {
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
-            isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false
-        }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
             bars = i.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             col.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -1443,6 +1440,9 @@ class MainActivity : ComponentActivity() {
         shades = listOf(top, bar, modes, bottom)
         rotatables = listOf(flashBtn, timerBtn, ratioBtn, sizeBtn, more, thumb, flip, evBtn, filterBtn)
         setContentView(root, ViewGroup.LayoutParams(-1, -1))
+        androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false
+        }
         buildModes(); showTop(); showKeep()
     }
 }
