@@ -29,19 +29,17 @@ class PowerButton : AccessibilityService() {
         const val KEY = "double_click_power_key"
         const val OURS = "google_pay"
         const val UP = "android.intent.action.KEYCODE_POWER_UP"
-        private const val GAP = 500L
-        /** 本当の2回押しなら、画面は消えない（1回目で消えるのは、別々の1回押しのとき） */
-        private const val AFTER_OFF = 1200L
+        /**
+         * 合図が届いた間隔の上限。少しゆっくり押すと（0.3秒超）、HyperOSは1回目で画面を消すが、それも2回押しとして開く。
+         * 「直前に画面が消えていたら開かない」という誤起動対策は、本物の2回押しを弾いたので入れない（12/25）。
+         */
+        private const val GAP = 600L
 
         /** 本人がスマホの設定で標準カメラに戻したら、こちらは動かない */
         fun chosen(c: Context) = try { Settings.System.getString(c.contentResolver, KEY) == OURS } catch (_: Exception) { false }
     }
 
     private var last = 0L
-    private var offAt = -AFTER_OFF
-    private val screen = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { offAt = SystemClock.elapsedRealtime() }
-    }
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = SystemClock.elapsedRealtime()
@@ -49,8 +47,6 @@ class PowerButton : AccessibilityService() {
             if (gap > GAP) { last = now; return }
             last = 0
             if (!chosen(c)) return
-            // 「消す」「つける」を続けて1回ずつ押した場合。合図は最大0.5秒ほどまとめて届くので、間隔だけでは見分けられない
-            if (now - offAt < AFTER_OFF) { Log.i(TAG, "POWER ignored off=${now - offAt}"); return }
             Log.i(TAG, "POWER x2 gap=$gap")
             try {
                 startActivity(Intent(this@PowerButton, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -62,8 +58,6 @@ class PowerButton : AccessibilityService() {
         val f = IntentFilter(UP).apply { priority = IntentFilter.SYSTEM_HIGH_PRIORITY }
         try { unregisterReceiver(rx) } catch (_: Exception) {}
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_EXPORTED) else registerReceiver(rx, f)
-        try { unregisterReceiver(screen) } catch (_: Exception) {}
-        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF))
         instance = this
         Log.i(TAG, "POWER ready chosen=${chosen(this)}")
     }
@@ -71,7 +65,6 @@ class PowerButton : AccessibilityService() {
     private fun off() {
         instance = null
         try { unregisterReceiver(rx) } catch (_: Exception) {}
-        try { unregisterReceiver(screen) } catch (_: Exception) {}
     }
     override fun onUnbind(i: Intent?): Boolean { off(); return super.onUnbind(i) }
     override fun onDestroy() { off(); super.onDestroy() }
@@ -105,6 +98,24 @@ object Keeper {
         }
     }
 
+    const val TRIGGER = 20
+    /**
+     * 標準カメラが開くと、HyperOSはほかのアプリをまとめて止める（ログに camopt_kill_event）。
+     * その時に必ず変わる「画面の書き換え速度」の設定を合図にして、数秒で戻す。合図の予約は、アプリが止められても残る。
+     */
+    fun trigger(c: Context, again: Boolean = false) {
+        val js = c.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+        if (!PowerButton.chosen(c)) { js.cancel(TRIGGER); return }
+        if (!again && js.getPendingJob(TRIGGER) != null) return
+        try {
+            val b = android.app.job.JobInfo.Builder(TRIGGER, ComponentName(c, WatchJob::class.java))
+                .setTriggerContentUpdateDelay(3000).setTriggerContentMaxDelay(8000)
+            for (t in listOf("system", "secure")) for (k in listOf("miui_refresh_rate", "user_refresh_rate"))
+                b.addTriggerContentUri(android.app.job.JobInfo.TriggerContentUri(android.net.Uri.parse("content://settings/$t/$k"), 0))
+            js.schedule(b.build())
+        } catch (e: Exception) { Log.w(TAG, "trigger", e) }
+    }
+
     fun check(c: Context, done: () -> Unit = {}) {
         if (busy || PowerButton.instance != null || !PowerButton.chosen(c) || !canWrite(c) || paused(c)) { done(); return }
         val r = c.contentResolver
@@ -130,7 +141,7 @@ object Keeper {
 class App : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
-        Handler(Looper.getMainLooper()).postDelayed({ Keeper.check(this) }, 2500)
+        Handler(Looper.getMainLooper()).postDelayed({ Keeper.trigger(this); Keeper.check(this) }, 2500)
     }
 }
 
@@ -144,7 +155,10 @@ class BootReceiver : BroadcastReceiver() {
 
 class WatchJob : android.app.job.JobService() {
     override fun onStartJob(p: android.app.job.JobParameters?): Boolean {
-        Keeper.check(applicationContext) { jobFinished(p, false) }
+        Keeper.check(applicationContext) {
+            if (p?.jobId == Keeper.TRIGGER) Keeper.trigger(applicationContext, true)
+            jobFinished(p, false)
+        }
         return true
     }
     override fun onStopJob(p: android.app.job.JobParameters?) = false

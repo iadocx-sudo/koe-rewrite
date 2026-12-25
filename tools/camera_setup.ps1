@@ -55,6 +55,8 @@ Say '[2/4] 無音カメラ：最新版 OK' 'Green'
 
 Say '[3/4] 設定しています...'
 $null = Adb shell "pm grant $pk android.permission.WRITE_SECURE_SETTINGS"
+# 自動起動の許可と、電池の制限なし（標準カメラを開いた時などに止められても、自動で戻れるように）
+$null = Adb shell "appops set $pk 10008 allow; dumpsys deviceidle whitelist +$pk"
 # HyperOSの「ロック画面に表示」「裏から画面を開く」
 $null = Adb shell "appops set $pk 10020 allow; appops set $pk 10021 allow; appops get $pk 10020; appops get $pk 10021"
 $null = Adb shell 'settings put system double_click_power_key google_pay'

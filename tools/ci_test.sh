@@ -143,10 +143,10 @@ echo "-- 1回だけでは開かない"
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am broadcast -a android.intent.action.KEYCODE_POWER_UP; sleep 4; top | grep -q $PK && { echo "NG single"; exit 1; }
 echo "-- 画面オフから：点灯して開く"
 adb shell input keyevent KEYCODE_SLEEP; sleep 6; two; top | grep $PK; adb shell dumpsys power | grep -m1 mWakefulness= | grep Awake
-echo "-- 消す→すぐつける（1回押し×2）では開かない"
+echo "-- 少しゆっくりの2回押し（1回目で画面が消える）でも開く"
 adb shell input keyevent KEYCODE_HOME; sleep 3
-adb shell "cmd input keyevent KEYCODE_SLEEP; cmd input keyevent KEYCODE_WAKEUP; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null"; sleep 5
-log | grep POWER | tail -3; top | grep -q $PK && { echo "NG off-on"; exit 1; }
+adb shell "cmd input keyevent KEYCODE_SLEEP; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null; sleep 0.3; cmd activity broadcast -a android.intent.action.KEYCODE_POWER_UP >/dev/null"; sleep 6
+log | grep POWER | tail -3; top | grep $PK; adb shell dumpsys power | grep -m1 mWakefulness= | grep Awake
 echo "-- 上書き更新・停止の後の自動復帰"
 adb shell input keyevent KEYCODE_HOME
 adb install -r silent-camera.apk; sleep 12; two; top | grep $PK
@@ -156,6 +156,14 @@ openapp; sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 1
 adb shell settings put secure enabled_accessibility_services com.example/.none; sleep 1; adb shell am kill $PK; sleep 1; adb shell pidof $PK || echo "KILLED"
 sleep 20; log | grep POWER | tail -3; adb shell settings get secure enabled_accessibility_services | grep PowerButton
 two; top | grep $PK
+echo "-- 標準カメラが開いた合図で、数秒で戻る（ほかの見回りが無くても）"
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell dumpsys jobscheduler | grep 'JOB #.*/20:'
+for n in 2 10 11 12 13 14; do adb shell cmd jobscheduler cancel $PK $n || true; done
+for r in 1 2; do
+adb shell settings put secure enabled_accessibility_services com.example/.none; sleep 1; adb shell am kill $PK; sleep 1; adb shell pidof $PK && { echo "NG not killed"; exit 1; }
+adb shell settings put system miui_refresh_rate 6$r; sleep 16; adb shell settings get secure enabled_accessibility_services | grep PowerButton
+done
+two; top | grep $PK; adb shell settings delete system miui_refresh_rate
 echo "-- 最近のアプリの一覧に残らない"
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell dumpsys activity recents | grep -A25 'Visible recent tasks' | grep $PK && { echo "NG recents"; exit 1; }
 adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
