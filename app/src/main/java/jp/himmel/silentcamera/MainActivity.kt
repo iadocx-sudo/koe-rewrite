@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var ctl: FrameLayout
     private lateinit var col: LinearLayout
     private lateinit var shades: List<View>
+    private lateinit var edgeTop: View
+    private lateinit var edgeBottom: View
     private var bars = androidx.core.graphics.Insets.NONE
     private lateinit var finder: PreviewView
     private lateinit var blink: View
@@ -954,7 +956,7 @@ class MainActivity : ComponentActivity() {
             (area.parent as? ViewGroup)?.removeView(area)
             home.addView(area, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         }
-        shades.forEach { it.setBackgroundColor(if (f) 0x59000000 else Color.TRANSPARENT) }
+        shades.forEach { it.setBackgroundColor(if (f) 0x80000000.toInt() else Color.TRANSPARENT) }
         hint.setTextColor(if (f) Color.WHITE else 0xFF9E9E9E.toInt())
         ctl.requestLayout()
     }
@@ -1243,6 +1245,10 @@ class MainActivity : ComponentActivity() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         back = FrameLayout(this)
         root.addView(back, FrameLayout.LayoutParams(-1, -1))
+        // 全画面のとき、時刻と下のバーの下にも暗い帯を敷く（明るい景色でも読めるように）
+        edgeTop = View(this); edgeBottom = View(this)
+        root.addView(edgeTop, FrameLayout.LayoutParams(-1, 0, Gravity.TOP))
+        root.addView(edgeBottom, FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM))
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
         // 画面の端まで使う。ボタン類は、時刻や下のバーに重ならないよう内側に寄せる
@@ -1255,6 +1261,8 @@ class MainActivity : ComponentActivity() {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
             bars = i.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             col.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            edgeTop.layoutParams = edgeTop.layoutParams.apply { height = bars.top }
+            edgeBottom.layoutParams = edgeBottom.layoutParams.apply { height = bars.bottom }
             cropper?.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             i
         }
@@ -1437,7 +1445,7 @@ class MainActivity : ComponentActivity() {
         bottom.addView(flip, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(36) })
         col.addView(bottom, LinearLayout.LayoutParams(-1, dp(100)))
 
-        shades = listOf(top, bar, modes, bottom)
+        shades = listOf(edgeTop, top, bar, modes, bottom, edgeBottom)
         rotatables = listOf(flashBtn, timerBtn, ratioBtn, sizeBtn, more, thumb, flip, evBtn, filterBtn)
         setContentView(root, ViewGroup.LayoutParams(-1, -1))
         androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
