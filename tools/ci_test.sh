@@ -25,7 +25,9 @@ find_() {
   python3 - "$1" > xy.txt <<'P'
 import re,sys
 x=open('u.xml',encoding='utf-8').read()
-m=re.search(r'(?:text|content-desc)="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'%re.escape(sys.argv[1]),x)
+for k in ('text','content-desc'): # 同じ名前なら、文字のあるボタン（モードなど）を優先
+  m=re.search(r' %s="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'%(k,re.escape(sys.argv[1])),x)
+  if m: break
 if not m: print('not found',sys.argv[1],re.findall(r'(?:text|content-desc)="([^"]+)"',x),file=sys.stderr); sys.exit(1)
 a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)
 P
