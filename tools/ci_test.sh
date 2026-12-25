@@ -32,6 +32,18 @@ adb shell am start -n jp.himmel.siteblock/.MainActivity; sleep 6
 adb exec-out screencap -p > shots/revived.png
 adb logcat -c; adb shell am start -a android.intent.action.VIEW -d https://m.youtube.com/ -p com.opera.browser; sleep 5
 adb logcat -d -s SiteBlock:I | grep "BLOCK youtube.com"
+# 標準カメラに止められた後：合図（書き換え速度の変化）だけで、数秒で戻る。続けて2回
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell dumpsys jobscheduler | grep 'JOB #.*/20:'
+for r in 1 2; do
+for n in 1 2 10 11 12 13; do adb shell cmd jobscheduler cancel jp.himmel.siteblock $n || true; done
+adb shell settings put secure enabled_accessibility_services com.example/.none; sleep 2; adb shell am kill jp.himmel.siteblock; sleep 1
+if adb shell pidof jp.himmel.siteblock; then echo "NG not killed"; exit 1; fi
+adb shell settings put system miui_refresh_rate 6$r; sleep 20
+adb shell settings get secure enabled_accessibility_services | grep BlockService
+done
+adb shell settings delete system miui_refresh_rate
+adb logcat -c; adb shell am start -a android.intent.action.VIEW -d https://m.youtube.com/ -p com.opera.browser; sleep 5
+adb logcat -d -s SiteBlock:I | grep "BLOCK youtube.com"
 # Operaを閉じて30秒：CPU時間が増えないこと
 adb shell input keyevent KEYCODE_HOME; sleep 5
 P=$(adb shell pidof jp.himmel.siteblock); A=$(adb shell "cut -d' ' -f14,15 /proc/$P/stat"); sleep 30

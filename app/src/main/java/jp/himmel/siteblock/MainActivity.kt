@@ -117,6 +117,8 @@ class MainActivity : Activity() {
         if (opera == null) toast("Operaが見つかりません") else startActivity(base.setPackage(opera))
     }
 
+    override fun onPause() { super.onPause(); Keeper.soon(this) }
+
     override fun onResume() {
         super.onResume()
         // 起動直後はサービスの接続を少し待ってから判定する

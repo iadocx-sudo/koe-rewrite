@@ -59,13 +59,47 @@ object Keeper {
                 .setPeriodic(24 * 3600_000L).setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()
         )
+        trigger(c)
+    }
+
+    const val TRIGGER = 20
+    /**
+     * 標準カメラが開くと、HyperOSはほかのアプリをまとめて止める（ログに camopt_kill_event）。
+     * その時に必ず変わる「画面の書き換え速度」の設定を合図にして、数秒で戻す。合図の予約は、アプリが止められても残る。
+     * 無音カメラも同じ合図（3秒後）で戻る。設定の書き換えが重ならないよう、こちらは少し遅らせる。
+     */
+    fun trigger(c: Context, again: Boolean = false) {
+        val js = c.getSystemService(JobScheduler::class.java) ?: return
+        if (!again && js.getPendingJob(TRIGGER) != null) return
+        try {
+            val b = JobInfo.Builder(TRIGGER, ComponentName(c, WatchJob::class.java))
+                .setTriggerContentUpdateDelay(5000).setTriggerContentMaxDelay(10000)
+            for (t in listOf("system", "secure")) for (k in listOf("miui_refresh_rate", "user_refresh_rate"))
+                b.addTriggerContentUri(JobInfo.TriggerContentUri(android.net.Uri.parse("content://settings/$t/$k"), 0))
+            js.schedule(b.build())
+        } catch (_: Exception) {}
+    }
+
+    /** 登録画面を離れるたびに見回りを予約する。「最近のアプリ」からスワイプで閉じると、アプリごと止められるため */
+    fun soon(c: Context) {
+        val js = c.getSystemService(JobScheduler::class.java) ?: return
+        longArrayOf(4, 12, 35, 95).forEachIndexed { n, s ->
+            try {
+                js.schedule(JobInfo.Builder(10 + n, ComponentName(c, WatchJob::class.java))
+                    .setMinimumLatency(s * 1000).setOverrideDeadline(s * 1000 + 1500).build())
+            } catch (_: Exception) {}
+        }
     }
 }
 
 class WatchJob : JobService() {
     override fun onStartJob(p: JobParameters?): Boolean {
-        if (Keeper.running()) return false
-        return Keeper.revive(this) { jobFinished(p, false) }
+        val end = {
+            if (p?.jobId == Keeper.TRIGGER) Keeper.trigger(applicationContext, true)
+            jobFinished(p, false)
+        }
+        if (Keeper.running() || !Keeper.revive(this, end)) end()
+        return true
     }
     override fun onStopJob(p: JobParameters?) = false
 }
