@@ -11,7 +11,7 @@ adb shell settings put secure enabled_accessibility_services $C/$C.NavService:$K
 adb shell settings put secure accessibility_enabled 1
 sleep 6; adb logcat -c; mkdir -p shots
 echo "=== 1 icon route"
-adb shell am start -n $C/.PayPayActivity; sleep 5
+adb shell am start -n $C/.PayPayActivity; for i in 1 2 3 4 5; do sleep 4; adb logcat -d -s Fake:I | grep -q PAY && break; done   # 起動直後のエミュレータは遅い
 adb logcat -d -s Fake:I | grep "PAY OK"; if adb logcat -d -s Fake:I | grep RESTRICTED; then echo NG; exit 1; fi
 if en | grep himmel; then exit 1; fi
 adb exec-out screencap -p > shots/1pay.png
