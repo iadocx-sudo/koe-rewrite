@@ -37,12 +37,14 @@ class Fake : Activity() {
 
     /** 上の並び：左に「戻る」か「メニュー」、右に使用率の輪 */
     private fun top(bg: Int, left: String, vararg t: String) = page(bg, *t).apply {
-        setPadding(0, 130, 0, 0)
+        val m = android.util.DisplayMetrics(); @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealMetrics(m)
+        val h = m.heightPixels / 20; val w = m.widthPixels / 9       // 本物と同じ割合の位置に置く（画面の小さいエミュレータでも同じになるように）
+        setPadding(0, h, 0, 0)
         addView(LinearLayout(context).apply {
-            addView(android.widget.Button(context).apply { text = "<"; contentDescription = left }, LinearLayout.LayoutParams(140, 120))
-            addView(TextView(context).apply { text = "題名" }, LinearLayout.LayoutParams(0, 120, 1f))
-            if (ring) addView(TextView(context).apply { text = "91"; isClickable = true; setOnClickListener { log("RING"); stack.addLast("usage"); pct++; draw() } }, LinearLayout.LayoutParams(140, 120))
-            addView(TextView(context).apply { text = "︙" }, LinearLayout.LayoutParams(100, 120))
+            addView(android.widget.Button(context).apply { text = "<"; textSize = 8f; setPadding(0, 0, 0, 0); minWidth = 0; minHeight = 0; contentDescription = left }, LinearLayout.LayoutParams(w, h))
+            addView(TextView(context).apply { text = "題名" }, LinearLayout.LayoutParams(0, h, 1f))
+            if (ring) addView(TextView(context).apply { text = "91"; isClickable = true; setOnClickListener { log("RING"); stack.addLast("usage"); pct++; draw() } }, LinearLayout.LayoutParams(w, h))
+            addView(TextView(context).apply { text = "︙" }, LinearLayout.LayoutParams(w, h))
         }, 0)
         addView(EditText(context).apply { hint = "返信" })
     }
