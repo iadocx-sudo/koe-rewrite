@@ -34,13 +34,25 @@ echo "=== 3 usage"
 adb logcat -c; adb shell am start -n $CL/jp.himmel.fakes.Fake
 adb shell 'for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do screencap -p /data/local/tmp/f$i.png; done'
 sleep 3; adb exec-out screencap -p > shots/3after.png
-adb logcat -d -s Fake:I | tee u.txt; grep -q "PAGE usage" u.txt; tail -1 u.txt | grep "PAGE chat"
+adb logcat -d -s Fake:I | tee u.txt; grep -q "PAGE usage" u.txt; tail -1 u.txt | grep "PAGE home"
 for i in $(seq 0 19); do adb pull /data/local/tmp/f$i.png shots/f$i.png >/dev/null; convert shots/f$i.png -format "f$i %[pixel:p{600,1200}]\n" info: | tee -a px.txt; done
 if grep -iE "red|yellow|\(255,0,0|\(255,255,0" px.txt; then echo NG; exit 1; fi
 echo "=== 4 no repeat within 5min"
 adb logcat -c; adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 6
 if adb logcat -d -s Fake:I | grep "PAGE usage"; then echo NG; exit 1; fi
 adb shell am start -n $C/.MainActivity; sleep 3; adb exec-out screencap -p > shots/4main.png
+echo "=== 4b チャットを開いている時：輪が無ければ離れない、輪があれば輪から開いて元のチャットに戻る"
+# 前回から5分たったことにするため、端末の時計を進める
+adb root; sleep 3; adb wait-for-device; adb shell settings put global auto_time 0
+ahead() { adb shell "date @$(( $(adb shell date +%s | tr -d '\r') + 400 ))"; }
+adb shell input keyevent KEYCODE_HOME; sleep 2; ahead; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --es page chat; sleep 8
+if adb logcat -d -s Fake:I | grep "PAGE usage"; then echo NG; exit 1; fi
+adb logcat -d -s Fake:I | tail -1 | grep "PAGE chat"
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --es page chat --ez ring true; sleep 9
+adb logcat -d -s Fake:I | tee u2.txt; grep -q RING u2.txt; grep -q "PAGE usage" u2.txt; if grep -q "PAGE settings" u2.txt; then echo NG; exit 1; fi
+tail -1 u2.txt | grep "PAGE chat"; adb exec-out screencap -p > shots/4chat.png
 echo "=== 5 label"
 adb shell am start -n $CL/jp.himmel.fakes.Fake; sleep 3; adb exec-out screencap -p > shots/5week.png
 D=$(adb shell wm density | grep -o '[0-9]*' | tail -1); WH=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${WH%x*}; H=${WH#*x}

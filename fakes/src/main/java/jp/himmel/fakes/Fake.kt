@@ -14,7 +14,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class Fake : Activity() {
-    private val stack = ArrayDeque(listOf("chat"))
+    // 本物と同じ動き：リンクで開くと「ホーム→設定→使用状況」と積み直し、元のチャットには戻れない。上の輪からなら、今の画面の上に重なる
+    private val stack = ArrayDeque(listOf("home"))
+    private var ring = false
     private var pct = 53
     private fun log(m: String) = Log.i("Fake", m)
 
@@ -23,7 +25,8 @@ class Fake : Activity() {
 
     private fun open(i: Intent) {
         if (packageName != "com.anthropic.claude") return
-        if (i.data?.path == "/settings/usage") { stack.addLast("settings"); stack.addLast("usage"); pct++ }
+        i.getStringExtra("page")?.let { stack.clear(); stack.addLast("home"); if (it != "home") stack.addLast(it); ring = i.getBooleanExtra("ring", false) }
+        if (i.data?.path == "/settings/usage") { stack.clear(); stack.addAll(listOf("home", "settings", "usage")); pct++ }
         draw()
     }
 
@@ -32,10 +35,23 @@ class Fake : Activity() {
         for (x in t) addView(TextView(context).apply { text = x; textSize = 22f })
     }
 
+    /** 上の並び：左に「戻る」か「メニュー」、右に使用率の輪 */
+    private fun top(bg: Int, left: String, vararg t: String) = page(bg, *t).apply {
+        setPadding(0, 130, 0, 0)
+        addView(LinearLayout(context).apply {
+            addView(android.widget.Button(context).apply { text = "<"; contentDescription = left }, LinearLayout.LayoutParams(140, 120))
+            addView(TextView(context).apply { text = "題名" }, LinearLayout.LayoutParams(0, 120, 1f))
+            if (ring) addView(TextView(context).apply { text = "91"; isClickable = true; setOnClickListener { log("RING"); stack.addLast("usage"); pct++; draw() } }, LinearLayout.LayoutParams(140, 120))
+            addView(TextView(context).apply { text = "︙" }, LinearLayout.LayoutParams(100, 120))
+        }, 0)
+        addView(EditText(context).apply { hint = "返信" })
+    }
+
     private fun draw() {
         val s = stack.last(); log("PAGE $s")
         when (s) {
-            "chat" -> setContentView(page(Color.WHITE, "チャット本文").apply { addView(EditText(context).apply { hint = "返信" }) })
+            "home" -> setContentView(top(Color.WHITE, "メニューを開く", "おはようございます"))
+            "chat" -> setContentView(top(Color.WHITE, "戻る", "チャット本文"))
             "settings" -> setContentView(page(Color.YELLOW, "設定", "請求", "使用状況", "プライバシー"))
             "usage" -> {
                 setContentView(page(Color.RED, "使用状況"))

@@ -23,6 +23,10 @@ import android.widget.Toast
  * 値はClaudeアプリの「使用状況」画面に表示された文字を読むだけ。ログイン・通信は無し。残り分の表示中だけ1分ごとに文字を書き換える。
  * 更新は、表示をタップした時と、5分以上たった後に「Claudeを開いた時」「送信してキーボードが閉じた時」。
  * 自動更新は直前の画面の写しで覆って行い、切り替わりを見せない。入力中・音声入力中・キーボード表示中は行わない。
+ *
+ * 開き方は2つ（UsagePath）。リンクで開くと、Claudeアプリは「ホーム→設定→使用状況」と積み直すので、戻っても元のチャットに戻れず新規チャットになる（実機で確認）。
+ *  ・上の輪（使用率の数字。70%前後から出る）を押す → 戻る1回で、元のチャットの同じ位置に戻る。どの画面でもこれを優先
+ *  ・輪が無い時のリンク → ホーム（新規チャットの画面）にいる時だけ。チャットを開いている時は、自動では絶対に使わない
  */
 class UsageBadge(private val svc: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
@@ -140,6 +144,12 @@ class UsageBadge(private val svc: AccessibilityService) {
         if (readScreen()) { render(); return }
         if (typing()) { toast("入力中の文字があるので画面を切り替えません。送信後にタップしてください"); return }
         val fromSettings = UsageParser.isSettings(screenTexts())
+        if (clickRing()) { reading = true; render(); poll(System.currentTimeMillis() + 8000, false, false); return }
+        val now = System.currentTimeMillis()
+        if (!fromSettings && !atHome() && now - asked > 6000) {
+            asked = now; toast("今は、このチャットを離れずに読めません。続けてもう一度押すと開きます（終わると新規チャットの画面になります）"); return
+        }
+        asked = 0L
         try {
             svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/usage"))
                 .setPackage(ClaudeNavButtons.CLAUDE_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -150,6 +160,49 @@ class UsageBadge(private val svc: AccessibilityService) {
         reading = true; render()
         poll(System.currentTimeMillis() + 8000, fromSettings, false)
     }
+
+    private var asked = 0L
+
+    // ---------------- 画面の上の部品（輪、戻る、メニュー） ----------------
+
+    private fun parts(): List<UsagePath.Part> {
+        val out = ArrayList<UsagePath.Part>()
+        val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return out
+        if (root.packageName?.toString() == ClaudeNavButtons.CLAUDE_PKG) parts(root, 0, screen().second, out)
+        return out
+    }
+
+    private fun parts(n: AccessibilityNodeInfo?, depth: Int, sh: Int, out: MutableList<UsagePath.Part>) {
+        if (n == null || depth > 60) return
+        val r = android.graphics.Rect(); n.getBoundsInScreen(r)
+        if (n.isVisibleToUser && r.centerY() < sh * UsagePath.TOP && r.height() < sh * UsagePath.TOP) {
+            val l = ((n.contentDescription ?: "").toString() + " " + (n.text ?: "").toString()).trim()
+            if (l.isNotEmpty()) out.add(UsagePath.Part(l, r.centerX(), r.centerY(), n))
+        }
+        for (i in 0 until n.childCount) parts(n.getChild(i), depth + 1, sh, out)
+    }
+
+    private fun atHome(): Boolean {
+        val (sw, sh) = screen()
+        return UsagePath.isHome(parts(), sw, sh) && hasInput(svc.rootInActiveWindow, 0)   // 入力欄の無い一覧などは、戻る先が変わるので除く
+    }
+
+    private fun hasInput(n: AccessibilityNodeInfo?, depth: Int): Boolean {
+        if (n == null || depth > 60) return false
+        if (n.isEditable && n.isVisibleToUser) return true
+        for (i in 0 until n.childCount) if (hasInput(n.getChild(i), depth + 1)) return true
+        return false
+    }
+
+    private fun ring(): AccessibilityNodeInfo? {
+        val (sw, sh) = screen()
+        var c = UsagePath.ring(parts(), sw, sh)?.ref as? AccessibilityNodeInfo
+        var d = 0
+        while (c != null && !c.isClickable && d < 3) { c = c.parent; d++ }
+        return c?.takeIf { it.isClickable && it.isEnabled }
+    }
+
+    private fun clickRing(): Boolean = try { ring()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true } catch (_: Exception) { false }
 
     // ---------------- 自動更新（切り替わりを見せない） ----------------
 
@@ -171,6 +224,8 @@ class UsageBadge(private val svc: AccessibilityService) {
     private fun autoRead() {
         if (!due() || !calm() || Build.VERSION.SDK_INT < 30) return
         val fromSettings = UsageParser.isSettings(screenTexts())
+        // 元の画面に確実に戻れる時だけ更新する。チャットを開いていて輪も無い時は、何もしない
+        if (ring() == null && !fromSettings && !atHome()) { Diag.log(svc, "usage auto: skip (in chat)"); return }
         try {
             svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
@@ -181,9 +236,12 @@ class UsageBadge(private val svc: AccessibilityService) {
                     reading = true
                     main.postDelayed({
                         try {
-                            svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/usage"))
+                            if (!clickRing()) {
+                                if (!fromSettings && !atHome()) { reading = false; removeCover(); return@postDelayed }
+                                svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/usage"))
                                 .setPackage(ClaudeNavButtons.CLAUDE_PKG)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                            }
                             poll(System.currentTimeMillis() + 3500, fromSettings, true)
                         } catch (e: Throwable) { reading = false; failed("open ${e.message}"); removeCover() }
                     }, 150)

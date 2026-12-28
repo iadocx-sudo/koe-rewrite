@@ -46,6 +46,7 @@ jobs:
             koe-rewrite.apk
             claude-button.apk
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/claude-nav-buttons'   # 試し用のブランチでは公開しない
         with:
           tag_name: koe-v${{ github.run_number }}
           name: こえリライト v1.0.${{ github.run_number }}
@@ -53,6 +54,7 @@ jobs:
           prerelease: true
           files: koe-rewrite.apk
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/claude-nav-buttons'   # 試し用のブランチでは公開しない
         with:
           tag_name: claudebtn-v${{ github.run_number }}
           name: Claudeボタン v1.0.${{ github.run_number }}
@@ -60,6 +62,7 @@ jobs:
           prerelease: true
           files: claude-button.apk
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/claude-nav-buttons'   # 試し用のブランチでは公開しない
         with:
           tag_name: claude-button-latest
           name: Claudeボタン（自動更新用・最新版）
@@ -71,6 +74,7 @@ jobs:
             version.txt
             test-shots.png
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/claude-nav-buttons'   # 試し用のブランチでは公開しない
         with:
           tag_name: koe-rewrite-latest
           name: こえリライト（自動更新用・最新版）
