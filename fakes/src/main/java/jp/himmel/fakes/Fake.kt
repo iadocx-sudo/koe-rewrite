@@ -26,22 +26,29 @@ class Fake : Activity() {
     private fun open(i: Intent) {
         if (packageName != "com.anthropic.claude") return
         i.getStringExtra("page")?.let { stack.clear(); stack.addLast("home"); if (it != "home") stack.addLast(it); ring = i.getBooleanExtra("ring", false) }
-        if (i.getBooleanExtra("rec", false)) record(i.getBooleanExtra("call", false))
+        i.getStringExtra("rec")?.let { record(it) }
         if (i.data?.path == "/settings/usage") { stack.clear(); stack.addAll(listOf("home", "settings", "usage")); pct++ }
         draw()
     }
 
-    /** 音声入力のまね。call=true は、通話中（LINEなど）のまね */
+    /**
+     * 録音のまね。dict＝Claudeの音声入力（録音と同時に通話モード）／line＝LINEの通話（通話モード＋通話用の録音）／
+     * muted＝前から通話モードで、通話用の録音は止まっている／plain＝通話モードにしない録音
+     */
     @android.annotation.SuppressLint("MissingPermission")
-    private fun record(call: Boolean) {
+    private fun record(kind: String) {
         val am = getSystemService(android.media.AudioManager::class.java)
-        if (call) am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
-        Handler(Looper.getMainLooper()).postDelayed({
-            val r = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+        val h = Handler(Looper.getMainLooper())
+        if (kind == "muted" || kind == "line") am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        h.postDelayed({
+            val src = if (kind == "line") android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION else android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
+            val r = android.media.AudioRecord(src, 16000,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, 32000)
-            r.startRecording(); log("REC start ${r.recordingState}")
-            Handler(Looper.getMainLooper()).postDelayed({ r.stop(); r.release(); am.mode = android.media.AudioManager.MODE_NORMAL; log("REC stop") }, 6000)
-        }, 2500)
+            if (kind == "dict") am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            r.startRecording(); log("REC start ${r.recordingState} $kind")
+            h.postDelayed({ r.stop(); r.release(); log("REC stop") }, 6000)
+            h.postDelayed({ am.mode = android.media.AudioManager.MODE_NORMAL }, if (kind == "dict") 9000 else 6000)
+        }, if (kind == "muted") 5000 else 2500)
     }
 
     private fun page(bg: Int, vararg t: String) = LinearLayout(this).apply {

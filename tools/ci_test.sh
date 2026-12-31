@@ -69,21 +69,22 @@ adb shell am start -n $K/.SettingsActivity; sleep 3; adb exec-out screencap -p >
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep "自動更新：ON"
 montage shots/1pay.png shots/2normal.png shots/2claude.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 9x1 -geometry 360x+6+0 test-shots.png
 echo "=== 7 mic guard"
-adb shell pm grant $CL android.permission.RECORD_AUDIO; adb shell input keyevent KEYCODE_HOME; sleep 2; adb logcat -c
-adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 14; adb logcat -d -s Fake:I MicGuard:I
-if adb logcat -d -s MicGuard:I | grep request; then echo NG; exit 1; fi      # イヤホンが無ければ何もしない
-adb shell setprop log.tag.MicGuardTest DEBUG; adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
-adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 7
-adb shell dumpsys audio | grep -iE -A8 "communication route clients|mCommunicationDevice|active communication device" | head -40
-sleep 7; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
+adb shell pm grant $CL android.permission.RECORD_AUDIO
+mic() { adb shell input keyevent KEYCODE_HOME; sleep 5; adb logcat -c; adb shell am start -n $CL/jp.himmel.fakes.Fake --es rec $1; sleep $2; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt; }
+mic dict 9; grep -q "REC start 3" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # イヤホンが無ければ何もしない
+sleep 7; adb shell setprop log.tag.MicGuardTest DEBUG
+for k in dict plain; do
+mic $k 7; adb shell dumpsys audio > da.txt; grep -A6 "Mode owner:" da.txt | head -9; grep -A4 "Communication route clients" da.txt | head -6
+grep -A3 "Mode owner:" da.txt | grep $C      # 通話モードの持ち主を引き取った
+sleep 8; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
 grep -q "ok=true" mic.txt; grep -q "OK src" mic.txt; grep -q "release rec end" mic.txt
-adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
-adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true --ez call true; sleep 14; adb logcat -d -s Fake:I MicGuard:I | tee mic2.txt
-grep -q "REC start 3" mic2.txt; if grep request mic2.txt; then echo NG; exit 1; fi      # 通話中は手を出さない
-adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
-adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 5; adb shell input keyevent KEYCODE_HOME; sleep 3
-adb logcat -d -s MicGuard:I | tee mic3.txt; grep -q "release" mic3.txt      # 録音中にClaudeを離れたら手を引く
-sleep 5; adb shell input keyevent KEYCODE_HOME
+sleep 3; adb shell dumpsys audio | grep -A1 "Actual mode" | grep MODE_NORMAL      # 終わったら通話モードを残さない
+done
+mic line 13; grep -q "REC start 3" mic.txt; grep -q "通話用の録音" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # LINEの通話には手を出さない
+mic muted 15; grep -q "REC start 3" mic.txt; grep -q "前から通話モード" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi
+mic dict 5; adb shell input keyevent KEYCODE_HOME; sleep 3
+adb logcat -d -s MicGuard:I | tee mic.txt; grep -q "release" mic.txt      # 録音中にClaudeを離れたら手を引く
+sleep 9; adb shell dumpsys audio | grep "Actual mode" | grep MODE_NORMAL
 echo "=== 6 PC setup script"
 curl -sfL --retry 5 https://raw.githubusercontent.com/iadocx-sudo/koe-rewrite/site-block/tools/siteblock_setup.sh -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService
