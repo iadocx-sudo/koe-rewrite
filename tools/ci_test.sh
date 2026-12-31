@@ -75,7 +75,7 @@ mic dict 9; grep -q "REC start 3" mic.txt; if grep request mic.txt; then echo NG
 sleep 7; adb shell setprop log.tag.MicGuardTest DEBUG
 for k in dict plain; do
 mic $k 7; adb shell dumpsys audio > da.txt; grep -A6 "Mode owner:" da.txt | head -9; grep -A4 "Communication route clients" da.txt | head -6
-grep -A3 "Mode owner:" da.txt | grep $C      # 通話モードの持ち主を引き取った
+grep -A12 "Mode owner:" da.txt | grep -m1 "Package:" | grep $C      # 通話モードの持ち主を引き取った
 sleep 8; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
 grep -q "ok=true" mic.txt; grep -q "OK src" mic.txt; grep -q "release rec end" mic.txt
 sleep 3; adb shell dumpsys audio | grep -A1 "Actual mode" | grep MODE_NORMAL      # 終わったら通話モードを残さない

@@ -103,7 +103,7 @@ class MicGuard(private val c: Context) {
         if (l.isEmpty()) { release("rec end"); return }
         if (!watching) return
         val call = callReason(l)
-        if (call != null) { if (holding) release(call) else log("通話中なので何もしない（$call）mode=${am.mode} ${desc(l)}"); return }
+        if (call != null) { dictation = false; if (modeAt != null) modeAt = 0L; if (holding) release(call) else log("通話中なので何もしない（$call）mode=${am.mode} ${desc(l)}"); return }
         if (holding) return
         val test = Log.isLoggable("MicGuardTest", Log.DEBUG)      // エミュレータにはイヤホンが無いので、試験の時だけ省く
         if (!test && am.availableCommunicationDevices.none { it.type in BT }) return
