@@ -28,6 +28,7 @@ class NavService : AccessibilityService() {
     private var watchingAll = false
 
     private var badge: UsageBadge? = null
+    private var mic: MicGuard? = null
 
     private fun refresh() {
         val n = nav ?: return
@@ -36,6 +37,7 @@ class NavService : AccessibilityService() {
             val b = badge ?: UsageBadge(this).also { badge = it }
             if (n.isShowing) b.show() else b.hide()
             setWatchAll(n.isShowing)
+            mic?.front(n.isShowing)
         } catch (e: Throwable) { Diag.log(this, "ERR refresh: " + Diag.trace(e)) }
     }
 
@@ -55,7 +57,7 @@ class NavService : AccessibilityService() {
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
-            if (i?.action == Intent.ACTION_SCREEN_OFF) { nav?.hide(); badge?.hide(); setWatchAll(false) } else kick()
+            if (i?.action == Intent.ACTION_SCREEN_OFF) { nav?.hide(); badge?.hide(); mic?.stopNow(); setWatchAll(false) } else kick()
         }
     }
 
@@ -66,6 +68,7 @@ class NavService : AccessibilityService() {
         step("keepAlive") { startKeepAlive() }
         step("schedule") { Keeper.schedule(this) }
         step("buttons") { nav = ClaudeNavButtons(this).also { n -> n.logger = { m -> Diag.log(this, m) }; n.enabled = getSharedPreferences("cb", MODE_PRIVATE).getBoolean("on", true) } }
+        step("mic") { mic = MicGuard.create(this) }
         step("receiver") {
             registerReceiver(screen, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
@@ -112,7 +115,7 @@ class NavService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.packageName == Pause.PAYPAY && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            nav?.hide(); badge?.hide()
+            nav?.hide(); badge?.hide(); mic?.stopNow()
             if (Keeper.canWrite(this) && !Pause.pending(this)) {
                 try {
                     startActivity(Intent(this, PayPayActivity::class.java).putExtra(PayPayActivity.EXTRA_OVER, true)
@@ -134,6 +137,7 @@ class NavService : AccessibilityService() {
         try { unregisterReceiver(screen) } catch (_: Exception) {}
         nav?.hide()
         badge?.hide()
+        mic?.stopNow()
         instance = null
         super.onDestroy()
     }

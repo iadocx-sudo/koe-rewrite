@@ -1,0 +1,135 @@
+package jp.himmel.claudebtn
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.annotation.TargetApi
+
+/**
+ * イヤホン接続中でも、Claudeアプリの音声入力はスマホのマイクで聞く。
+ *
+ * Claudeが前面にある間だけ録音の開始を見張り、始まったら「通話用の機器」をスマホ本体にする。
+ * Androidは、最後に頼んだアプリの希望を優先する。ただし音を出していないアプリの希望は無視する（Android 14〜）ので、無音を流し続ける。
+ * 録音が終わる・Claudeを離れる・電話やLINEの通話が始まると、すぐ手を引く。Bluetoothの設定は変えない。
+ * 通話中（mode が NORMAL 以外）は何もしない。これは外さないこと（LINEの通話がスマホのマイクになる）。
+ */
+@TargetApi(31)
+class MicGuard(private val c: Context) {
+    companion object {
+        private const val TAG = "MicGuard"
+        private const val HOTWORD = 1999          // 「OK Google」の待ち受け。録音とは数えない
+        private val BT = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
+        fun prefs(c: Context) = c.getSharedPreferences("cb", Context.MODE_PRIVATE)
+        fun create(c: Context) = if (Build.VERSION.SDK_INT >= 31) MicGuard(c) else null
+    }
+
+    private val am = c.getSystemService(AudioManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private var watching = false
+    private var holding = false
+    private var retries = 0
+    private var silence: AudioTrack? = null
+
+    private fun log(m: String) { Log.i(TAG, m); Diag.log(c, "mic: $m") }
+
+    private val recCb = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) = check(configs)
+    }
+    private val modeCb = AudioManager.OnModeChangedListener { m -> if (m != AudioManager.MODE_NORMAL) release("mode=$m") }
+    private val devCb = AudioManager.OnCommunicationDeviceChangedListener { d ->
+        if (holding && d != null && d.type in BT && retries < 5) { retries++; log("取り返す $retries"); request() }
+    }
+    private val leave = Runnable { stopNow() }
+    private val verify = Runnable { verify() }
+
+    /** Claudeが前面かどうか。キーボードなどで一瞬外れることがあるので、離れた時は少し待つ */
+    fun front(on: Boolean) {
+        main.removeCallbacks(leave)
+        if (on && prefs(c).getBoolean("mic", true)) start() else if (watching) main.postDelayed(leave, 1200)
+    }
+
+    private fun start() {
+        if (watching) return
+        watching = true
+        am.registerAudioRecordingCallback(recCb, main)
+        am.addOnModeChangedListener(c.mainExecutor, modeCb)
+        am.addOnCommunicationDeviceChangedListener(c.mainExecutor, devCb)
+        check(am.activeRecordingConfigurations)
+    }
+
+    fun stopNow() {
+        main.removeCallbacks(leave)
+        if (!watching) return
+        watching = false
+        am.unregisterAudioRecordingCallback(recCb)
+        am.removeOnModeChangedListener(modeCb)
+        am.removeOnCommunicationDeviceChangedListener(devCb)
+        release("leave")
+    }
+
+    private fun live(l: List<AudioRecordingConfiguration>) = l.filter { it.clientAudioSource != HOTWORD }
+    private fun desc(l: List<AudioRecordingConfiguration>) =
+        l.joinToString { "src${it.clientAudioSource}/dev${it.audioDevice?.type}" + if (it.isClientSilenced) "/silenced" else "" }
+
+    private fun check(configs: List<AudioRecordingConfiguration>) {
+        val l = live(configs)
+        if (l.isEmpty()) { release("rec end"); return }
+        if (holding || !watching) return
+        if (am.mode != AudioManager.MODE_NORMAL) { log("通話中なので何もしない mode=${am.mode} ${desc(l)}"); return }
+        val test = Log.isLoggable("MicGuardTest", Log.DEBUG)      // エミュレータにはイヤホンが無いので、試験の時だけ省く
+        if (!test && am.availableCommunicationDevices.none { it.type in BT }) return
+        log("start ${desc(l)} comm=${am.communicationDevice?.type}")
+        holding = true; retries = 0
+        playSilence(); request()
+        main.postDelayed(verify, 2500)
+    }
+
+    private fun request() {
+        val ds = am.availableCommunicationDevices
+        val d = ds.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            ?: ds.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } ?: run { log("本体が見つからない"); return }
+        val ok = try { am.setCommunicationDevice(d) } catch (e: Throwable) { log("ERR $e"); false }
+        log("request dev${d.type} ok=$ok")
+    }
+
+    /** 効いたかの記録。効かない時は手を引き、もとの録音の邪魔をしない */
+    private fun verify() {
+        if (!holding) return
+        val l = live(am.activeRecordingConfigurations)
+        val bad = l.any { it.audioDevice?.type in BT }
+        log((if (bad) "NG " else "OK ") + desc(l) + " comm=${am.communicationDevice?.type}")
+        if (bad) release("効かない")
+    }
+
+    private fun playSilence() {
+        try {
+            val rate = 16000
+            val buf = ByteArray(rate)      // 0.5秒ぶんの無音を繰り返す
+            silence = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(buf.size).build()
+                .apply { write(buf, 0, buf.size); setLoopPoints(0, buf.size / 2, -1); play() }
+        } catch (e: Throwable) { log("ERR silence $e") }
+    }
+
+    private fun release(why: String) {
+        main.removeCallbacks(verify)
+        if (!holding) return
+        holding = false
+        try { am.clearCommunicationDevice() } catch (e: Throwable) { log("ERR clear $e") }
+        try { silence?.stop(); silence?.release() } catch (_: Throwable) {}
+        silence = null
+        log("release $why")
+    }
+}

@@ -26,8 +26,22 @@ class Fake : Activity() {
     private fun open(i: Intent) {
         if (packageName != "com.anthropic.claude") return
         i.getStringExtra("page")?.let { stack.clear(); stack.addLast("home"); if (it != "home") stack.addLast(it); ring = i.getBooleanExtra("ring", false) }
+        if (i.getBooleanExtra("rec", false)) record(i.getBooleanExtra("call", false))
         if (i.data?.path == "/settings/usage") { stack.clear(); stack.addAll(listOf("home", "settings", "usage")); pct++ }
         draw()
+    }
+
+    /** 音声入力のまね。call=true は、通話中（LINEなど）のまね */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun record(call: Boolean) {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        if (call) am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        Handler(Looper.getMainLooper()).postDelayed({
+            val r = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, 32000)
+            r.startRecording(); log("REC start ${r.recordingState}")
+            Handler(Looper.getMainLooper()).postDelayed({ r.stop(); r.release(); am.mode = android.media.AudioManager.MODE_NORMAL; log("REC stop") }, 6000)
+        }, 2500)
     }
 
     private fun page(bg: Int, vararg t: String) = LinearLayout(this).apply {

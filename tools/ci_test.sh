@@ -68,6 +68,22 @@ for p in $C $K; do adb shell appops set $p REQUEST_INSTALL_PACKAGES allow; adb s
 adb shell am start -n $K/.SettingsActivity; sleep 3; adb exec-out screencap -p > shots/6koe.png
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep "自動更新：ON"
 montage shots/1pay.png shots/2normal.png shots/2claude.png shots/f8.png shots/3after.png shots/4main.png shots/cweek.png shots/ctime.png shots/6koe.png -tile 9x1 -geometry 360x+6+0 test-shots.png
+echo "=== 7 mic guard"
+adb shell pm grant $CL android.permission.RECORD_AUDIO; adb shell input keyevent KEYCODE_HOME; sleep 2; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 14; adb logcat -d -s Fake:I MicGuard:I
+if adb logcat -d -s MicGuard:I | grep request; then echo NG; exit 1; fi      # イヤホンが無ければ何もしない
+adb shell setprop log.tag.MicGuardTest DEBUG; adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 7
+adb shell dumpsys audio | grep -iE -A8 "communication route clients|mCommunicationDevice|active communication device" | head -40
+sleep 7; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
+grep -q "ok=true" mic.txt; grep -q "OK src" mic.txt; grep -q "release rec end" mic.txt
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true --ez call true; sleep 14; adb logcat -d -s Fake:I MicGuard:I | tee mic2.txt
+grep -q "REC start 3" mic2.txt; if grep request mic2.txt; then echo NG; exit 1; fi      # 通話中は手を出さない
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb logcat -c
+adb shell am start -n $CL/jp.himmel.fakes.Fake --ez rec true; sleep 5; adb shell input keyevent KEYCODE_HOME; sleep 3
+adb logcat -d -s MicGuard:I | tee mic3.txt; grep -q "release" mic3.txt      # 録音中にClaudeを離れたら手を引く
+sleep 5; adb shell input keyevent KEYCODE_HOME
 echo "=== 6 PC setup script"
 curl -sfL --retry 5 https://raw.githubusercontent.com/iadocx-sudo/koe-rewrite/site-block/tools/siteblock_setup.sh -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService

@@ -97,6 +97,14 @@ class MainActivity : Activity() {
             isChecked = u.getBoolean("site", true)
             setOnCheckedChangeListener { _, c -> u.edit().putBoolean("site", c).apply() }
         })
+        col.addView(head("音声入力のマイク"))
+        col.addView(CheckBox(this).apply {
+            text = "イヤホン接続中も、Claudeの音声入力はスマホのマイクで聞く"
+            val u = MicGuard.prefs(this@MainActivity)
+            isChecked = u.getBoolean("mic", true)
+            setOnCheckedChangeListener { _, c -> u.edit().putBoolean("mic", c).apply() }
+        })
+        col.addView(note("Claudeアプリを開いている間だけ働きます。電話とLINEの通話は、これまでどおりイヤホンのマイクです。Bluetooth設定の「通話」はONのままにしてください。"))
         col.addView(head("④ 5時間枠の使用率"))
         col.addView(note("↑ボタンの上の表示をタップすると、Claudeの「使用状況」画面を開いて「現在のセッション」の％を読み取り、元の画面に戻ります。長押しすると表示を切り替えます。\n・週も表示：「40% 週6%」（どちらも使った割合）\n・回復まで：「40% 残り1時25分」\n前回の確認から5分以上たっていれば、Claudeを開いた時と送信後（キーボードを閉じた時）に自動で更新します（チャットを開いていて、上に使用率の輪が出ていない時は、チャットから離れてしまうので更新しません）。更新中は画面を約1〜2秒静止させ、切り替わりは見えません。10分以上前の数字には「○分前」と付きます。70%で黄、90%で赤。"))
         col.addView(CheckBox(this).apply {
