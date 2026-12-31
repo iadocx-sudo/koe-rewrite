@@ -71,20 +71,20 @@ montage shots/1pay.png shots/2normal.png shots/2claude.png shots/f8.png shots/3a
 echo "=== 7 mic guard"
 adb shell pm grant $CL android.permission.RECORD_AUDIO
 mic() { adb shell input keyevent KEYCODE_HOME; sleep 5; adb logcat -c; adb shell am start -n $CL/jp.himmel.fakes.Fake --es rec $1; sleep $2; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt; }
-mic dict 9; grep -q "REC start 3" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # イヤホンが無ければ何もしない
+mic dict 11; grep -q "REC start 3" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # イヤホンが無ければ何もしない
 sleep 7; adb shell setprop log.tag.MicGuardTest DEBUG
 for k in dict plain; do
-mic $k 7; adb shell dumpsys audio > da.txt; grep -A6 "Mode owner:" da.txt | head -9; grep -A4 "Communication route clients" da.txt | head -6
+mic $k 8; adb shell dumpsys audio > da.txt; grep -A6 "Mode owner:" da.txt | head -9; grep -A4 "Communication route clients" da.txt | head -6
 grep -A12 "Mode owner:" da.txt | grep -m1 "Package:" | grep $C      # 通話モードの持ち主を引き取った
-sleep 8; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
+sleep 9; adb logcat -d -s Fake:I MicGuard:I | tee mic.txt
 grep -q "ok=true" mic.txt; grep -q "OK src" mic.txt; grep -q "release rec end" mic.txt
 sleep 3; adb shell dumpsys audio | grep -A1 "Actual mode" | grep MODE_NORMAL      # 終わったら通話モードを残さない
 done
-mic line 13; grep -q "REC start 3" mic.txt; grep -q "通話用の録音" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # LINEの通話には手を出さない
+mic line 14; grep -q "REC start 3" mic.txt; grep -q "通話用の録音" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi      # LINEの通話には手を出さない
 mic muted 15; grep -q "REC start 3" mic.txt; grep -q "前から通話モード" mic.txt; if grep request mic.txt; then echo NG; exit 1; fi
 mic dict 5; adb shell input keyevent KEYCODE_HOME; sleep 3
 adb logcat -d -s MicGuard:I | tee mic.txt; grep -q "release" mic.txt      # 録音中にClaudeを離れたら手を引く
-sleep 9; adb shell dumpsys audio | grep "Actual mode" | grep MODE_NORMAL
+sleep 12; adb shell dumpsys audio | grep "Actual mode" | grep MODE_NORMAL
 echo "=== 6 PC setup script"
 curl -sfL --retry 5 https://raw.githubusercontent.com/iadocx-sudo/koe-rewrite/site-block/tools/siteblock_setup.sh -o s.sh
 adb shell settings put secure enabled_accessibility_services $K/$K.ScreenTextService

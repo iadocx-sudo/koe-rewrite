@@ -46,8 +46,8 @@ class Fake : Activity() {
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, 32000)
             if (kind == "dict") am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
             r.startRecording(); log("REC start ${r.recordingState} $kind")
-            h.postDelayed({ r.stop(); r.release(); log("REC stop") }, 6000)
-            h.postDelayed({ am.mode = android.media.AudioManager.MODE_NORMAL }, if (kind == "dict") 9000 else 6000)
+            h.postDelayed({ r.stop(); r.release(); log("REC stop") }, 8000)
+            h.postDelayed({ am.mode = android.media.AudioManager.MODE_NORMAL }, if (kind == "dict") 11000 else 8000)
         }, if (kind == "muted") 5000 else 2500)
     }
 
