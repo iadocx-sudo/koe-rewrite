@@ -426,13 +426,14 @@ class MainActivity : ComponentActivity() {
     /**
      * 0.6倍のざらつき対策：複数枚を重ねてノイズを消す処理（MFNR）を、スマホの部品（MediaTek）に頼む。
      * 標準カメラの0.6倍も同じ処理で6枚を重ねている（2027/1/1、実機の記録で確認）。頼んでいない時は1枚だけだった。
-     * 対応していない端末では何もしない。値：0＝切、1＝入、2＝手ブレ優先、255＝明るさで自動
+     * 値は255（自動）。2027/1/1の実測：0＝1枚だけでざらつく、2と255＝6枚を重ね、標準カメラとほぼ同じ粗さになった。
+     * 対応していない端末では何もしない
      */
     @OptIn(ExperimentalCamera2Interop::class)
     private fun stack(b: ImageCapture.Builder, id: String) = try {
         val ch = getSystemService(android.hardware.camera2.CameraManager::class.java).getCameraCharacteristics(id)
         if (ch.availableCaptureRequestKeys.any { it.name == MFB }) {
-            val v = intent?.getIntExtra("mfb", 1) ?: 1 // 試験の時だけ、外から値を変えられる
+            val v = intent?.getIntExtra("mfb", 255) ?: 255 // 試験の時だけ、外から値を変えられる
             Camera2Interop.Extender(b).setCaptureRequestOption(CaptureRequest.Key(MFB, IntArray::class.java), intArrayOf(v))
             Log.i(TAG, "MFNR asked=$v")
         } else Log.i(TAG, "MFNR none")
