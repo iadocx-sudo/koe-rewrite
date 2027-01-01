@@ -105,6 +105,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 const val TAG = "SilentCam"
+
+private const val MFB = "com.mediatek.mfnrfeature.mfbmode"
 const val CLAUDE = "com.anthropic.claude"
 private const val YELLOW = 0xFFFFC94D.toInt()
 private const val DARK = 0xFF2A2A2A.toInt()
@@ -382,12 +384,13 @@ class MainActivity : ComponentActivity() {
                     .setAspectRatioStrategy(AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO))
                     .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                 if (high) rs.setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
-                val ic = ImageCapture.Builder()
+                val icb = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setResolutionSelector(rs.build())
                     .setFlashMode(flashMode())
                     .setTargetRotation(rotation)
-                    .build()
+                if (w != null) stack(icb, idOf(w))
+                val ic = icb.build()
                 camera = p.bindToLifecycle(this, sel, pv, ic)
                 capture = ic
                 applyCrop()
@@ -418,6 +421,27 @@ class MainActivity : ComponentActivity() {
             else if (mode != Mode.PHOTO) { toast("このモードは使えませんでした"); setMode(Mode.PHOTO) }
             else fail(e)
         }
+    }
+
+    /**
+     * 0.6倍のざらつき対策：複数枚を重ねてノイズを消す処理（MFNR）を、スマホの部品（MediaTek）に頼む。
+     * 標準カメラの0.6倍も同じ処理で6枚を重ねている（2027/1/1、実機の記録で確認）。頼んでいない時は1枚だけだった。
+     * 対応していない端末では何もしない。値：0＝切、1＝入、2＝手ブレ優先、255＝明るさで自動
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun stack(b: ImageCapture.Builder, id: String) = try {
+        val ch = getSystemService(android.hardware.camera2.CameraManager::class.java).getCameraCharacteristics(id)
+        if (ch.availableCaptureRequestKeys.any { it.name == MFB }) {
+            val v = intent?.getIntExtra("mfb", 1) ?: 1 // 試験の時だけ、外から値を変えられる
+            Camera2Interop.Extender(b).setCaptureRequestOption(CaptureRequest.Key(MFB, IntArray::class.java), intArrayOf(v))
+            Log.i(TAG, "MFNR asked=$v")
+        } else Log.i(TAG, "MFNR none")
+        Unit
+    } catch (e: Throwable) { Log.w(TAG, "mfnr", e); Unit }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        if (i.hasExtra("mfb")) { setIntent(i); bind() }
     }
 
     private fun fail(e: Exception) {
