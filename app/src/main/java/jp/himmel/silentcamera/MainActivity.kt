@@ -287,7 +287,11 @@ class MainActivity : ComponentActivity() {
                 e.addListener({
                     try { ext = e.get(); Log.i(TAG, "EXT " + extNames()); buildModes() } catch (x: Exception) { Log.w(TAG, "ext", x) }
                 }, mainExecutor)
-            } catch (e: Exception) { fail(e) }
+            } catch (e: Exception) {
+                // 足した超広角のせいで始まらない時は、次から足さない
+                if (Hidden.id != null && provider == null) { Hidden.off(this); toast("0.6倍を外しました。アプリを開き直してください") }
+                fail(e)
+            }
         }, mainExecutor)
         thread { Log.i(TAG, "CAPS\n" + try { Caps.dump(this) } catch (e: Exception) { "$e" }) }
     }
@@ -321,6 +325,9 @@ class MainActivity : ComponentActivity() {
                 Caps.area(Caps.of(this, idOf(it)).std) > 4_000_000
         }.minByOrNull { it.intrinsicZoomRatio }
     } catch (e: Exception) { null }
+
+    /** 倍率の表示。一覧に出てこない超広角は、標準カメラに合わせて0.6とする */
+    private fun wideRatio(i: CameraInfo) = if (idOf(i) == Hidden.id) 0.6f else i.intrinsicZoomRatio
 
     @OptIn(ExperimentalCamera2Interop::class)
     private fun bind() {
@@ -391,6 +398,12 @@ class MainActivity : ComponentActivity() {
                     toast("この端末では、高画素をこのレンズで使えませんでした")
                 }
                 showSize(caps, now)
+            }
+            if (w != null) camera?.cameraInfo?.cameraState?.observe(this) { s ->
+                val e = s.error
+                if (wide && e != null && e.type == androidx.camera.core.CameraState.ErrorType.CRITICAL) {
+                    Log.w(TAG, "WIDE error ${e.code}"); wide = false; toast("0.6倍を使えなかったので、1倍に戻しました"); ui.post { bind() }
+                }
             }
             showZoom(p)
             showPanel(null)
@@ -1071,7 +1084,7 @@ class MainActivity : ComponentActivity() {
     private fun showZoom(p: ProcessCameraProvider) {
         zoomRow.removeAllViews()
         val z = camera?.cameraInfo?.zoomState ?: return
-        val base = if (wide && !front) wideInfo(p)?.intrinsicZoomRatio ?: 1f else 1f
+        val base = if (wide && !front) wideInfo(p)?.let { wideRatio(it) } ?: 1f else 1f
         val w = if (front) null else wideInfo(p)
         val min = z.value?.minZoomRatio ?: 1f
         val max = z.value?.maxZoomRatio ?: 1f
@@ -1083,7 +1096,7 @@ class MainActivity : ComponentActivity() {
             zoomRow.addView(v, LinearLayout.LayoutParams(dp(52), dp(38)).apply { marginStart = dp(5); marginEnd = dp(5) })
         }
         if (min < 0.95f) add(min) { camera?.cameraControl?.setZoomRatio(min) }
-        else if (w != null) add(w.intrinsicZoomRatio) { if (!wide) { wide = true; bind() } }
+        else if (w != null) add(wideRatio(w)) { if (!wide) { wide = true; bind() } }
         add(1f) { if (wide) { wide = false; bind() } else camera?.cameraControl?.setZoomRatio(1f) }
         if (max >= 2f && !wide) add(2f) { camera?.cameraControl?.setZoomRatio(2f) }
         fun name(v: Float) = if (v < 1f) "%.1f".format(v) else if (v % 1f < 0.05f) "${v.toInt()}" else "%.1f".format(v)
@@ -1171,7 +1184,7 @@ class MainActivity : ComponentActivity() {
         if (hasExt(ExtensionMode.HDR)) sw(14, "HDR", "hdr", false)
         if (hasExt(ExtensionMode.FACE_RETOUCH)) sw(15, "美肌", "beauty", false)
         val stock = packageManager.getLaunchIntentForPackage("com.android.camera")
-        if (stock != null) m.menu.add(0, 5, 1, "標準カメラを開く（0.6倍など・音が出ます）")
+        if (stock != null) m.menu.add(0, 5, 1, if (provider?.let { wideInfo(it) } != null) "標準カメラを開く（50MPなど・音が出ます）" else "標準カメラを開く（0.6倍など・音が出ます）")
         m.menu.add(0, 1, 1, "コントロールセンターに追加")
         if (!packageManager.canRequestPackageInstalls()) m.menu.add(0, 2, 1, "自動更新を許可")
         m.menu.add(0, 3, 1, "更新を確認")
@@ -1193,7 +1206,7 @@ class MainActivity : ComponentActivity() {
                 4 -> {
                     val many = packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/jpeg").setPackage(CLAUDE), 0).size
                     val t = "${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} 版${packageManager.getPackageInfo(packageName, 0).versionName}\n" +
-                        "使用中=${capture?.resolutionInfo?.resolution}\n2回押し=${PowerButton.chosen(this)}/${PowerButton.instance != null}\nメーカー機能=${extNames()}\nClaude複数枚=$many\n" + Caps.dump(this)
+                        "使用中=${capture?.resolutionInfo?.resolution}\n2回押し=${PowerButton.chosen(this)}/${PowerButton.instance != null}\nメーカー機能=${extNames()}\nClaude複数枚=$many\n超広角=${Hidden.id ?: "なし"}\n" + Caps.dump(this)
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("camera", t))
                     toast("コピーしました")
                 }

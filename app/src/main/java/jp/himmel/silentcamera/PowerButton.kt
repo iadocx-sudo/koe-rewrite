@@ -138,7 +138,10 @@ object Keeper {
 }
 
 /** どんなきっかけで動き出しても（タイル、更新の確認など）、2回押しの見張りが止まっていれば戻す */
-class App : android.app.Application() {
+class App : android.app.Application(), androidx.camera.core.CameraXConfig.Provider {
+    /** 一覧に出てこない超広角（0.6倍）を足した設定で、カメラを使う */
+    override fun getCameraXConfig() = Hidden.config(this)
+
     override fun onCreate() {
         super.onCreate()
         Handler(Looper.getMainLooper()).postDelayed({ Keeper.trigger(this); Keeper.check(this) }, 2500)
