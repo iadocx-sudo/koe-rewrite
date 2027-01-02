@@ -141,7 +141,9 @@ class ShotBar(private val s: AccessibilityService) {
         val m = s.resources.displayMetrics
         fun dp(v: Int) = (v * m.density).toInt()
         fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(8).toFloat(); setStroke(maxOf(1, dp(1) / 2), 0x22000000) }
-        val tall = m.heightPixels > m.widthPixels
+        // heightPixels は下のボタン列などを除いた高さなので使わない。画面全体の大きさで計算する（標準の「送信」に重なるため）
+        val (sw, sh) = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { it.width() to it.height() } else m.widthPixels to m.heightPixels
+        val tall = sh > sw
         val box = LinearLayout(s).apply { orientation = if (tall) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
         fun btn(t: String, bg: Int, fg: Int, pc: Boolean) = TextView(s).apply {
             text = t; textSize = 15f; setTextColor(fg); gravity = Gravity.CENTER; background = round(bg); isSoundEffectsEnabled = false; maxLines = 1
@@ -153,7 +155,7 @@ class ShotBar(private val s: AccessibilityService) {
                 } catch (e: Exception) { Log.w(TAG, "bar go", e) }
             }
             // 標準の「スクロール」「送信」と同じ大きさ（画面の幅の約2割、高さの約3.8%）
-            box.addView(this, LinearLayout.LayoutParams(if (tall) m.widthPixels * 85 / 420 else dp(100), if (tall) maxOf(dp(36), m.heightPixels * 36 / 934) else dp(44))
+            box.addView(this, LinearLayout.LayoutParams(if (tall) sw * 85 / 420 else dp(100), if (tall) maxOf(dp(36), sh * 35 / 934) else dp(44))
                 .apply { bottomMargin = dp(4); if (!tall) marginEnd = dp(6) })
         }
         val a = btn("コピー", 0xFF3D6FE0.toInt(), Color.WHITE, false)
@@ -163,8 +165,9 @@ class ShotBar(private val s: AccessibilityService) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
+            if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0 // 画面の一番上から数える
             title = "ShotBar"
-            if (tall) { gravity = Gravity.TOP or Gravity.END; x = m.widthPixels * 13 / 420; y = m.heightPixels * 304 / 934 }
+            if (tall) { gravity = Gravity.TOP or Gravity.END; x = sw * 13 / 420; y = sh * 302 / 934 }
             else { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(24) }
         }
         try { wm.addView(box, lp); view = box } catch (e: Exception) { Log.w(TAG, "bar add", e); return }
