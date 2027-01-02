@@ -1209,6 +1209,7 @@ class MainActivity : ComponentActivity() {
         sw(12, "自撮りを左右反転", "mirror", true)
         sw(13, "位置情報を付ける", "gps", false)
         sw(16, "スクショの直後にボタンを出す", "shotbar", true)
+        sw(17, "共有の先頭にパッとスクショを出す", "front", true)
         if (hasExt(ExtensionMode.HDR)) sw(14, "HDR", "hdr", false)
         if (hasExt(ExtensionMode.FACE_RETOUCH)) sw(15, "美肌", "beauty", false)
         val stock = packageManager.getLaunchIntentForPackage("com.android.camera")
@@ -1224,6 +1225,7 @@ class MainActivity : ComponentActivity() {
                 11 -> flip("qr", true)
                 12 -> flip("mirror", true)
                 16 -> flip("shotbar", true)
+                17 -> { flip("front", true); thread { Link.front(applicationContext) } }
                 13 -> if (prefs.getBoolean("gps", false)) flip("gps", false)
                     else askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 14 -> { flip("hdr", false); prefs.edit().putBoolean("beauty", false).apply(); bind() }

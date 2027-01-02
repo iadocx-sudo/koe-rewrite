@@ -11,17 +11,15 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import android.widget.Toast
@@ -155,17 +153,30 @@ object Link {
 
     fun say(c: Context, s: String) { Handler(Looper.getMainLooper()).post { Toast.makeText(c.applicationContext, s, Toast.LENGTH_SHORT).show() } }
 
-    /** 共有画面の上の段（よく使う送り先）の候補に出す。並び順を決めるのは端末側 */
-    fun shortcuts(c: Context) {
-        if (Build.VERSION.SDK_INT < 33) return
+    private const val FRONT = "nearby_sharing_component"
+    private fun me(c: Context) = ComponentName(c, PcShare::class.java)
+    fun frontOn(c: Context) = c.getSharedPreferences("cam", Context.MODE_PRIVATE).getBoolean("front", true)
+
+    /**
+     * 共有画面の一覧の先頭に「パッとスクショ」を出す。HyperOSの画面に並べ替えは無いが、
+     * 共有画面（MiIntentResolver）は、この設定に書かれた入口を必ず先頭に置く。普段はQuick Shareが入っている。
+     * 端末やGoogleの更新で戻されることがあるので、アプリが動き出すたびに確かめる。
+     */
+    fun front(c: Context) {
+        if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         try {
-            val open = Intent(Intent.ACTION_MAIN).setComponent(ComponentName(c, MainActivity::class.java))
-            fun one(id: String, t: String, icon: Int, rank: Int) = ShortcutInfo.Builder(c, id).setShortLabel(t)
-                .setIcon(Icon.createWithResource(c, icon)).setIntent(open).setRank(rank).setLongLived(true)
-                .setCategories(setOf("jp.himmel.silentcamera.$id")).setExcludedFromSurfaces(ShortcutInfo.SURFACE_LAUNCHER).build()
-            c.getSystemService(ShortcutManager::class.java).dynamicShortcuts =
-                listOf(one("PC", "パッとスクショ", R.mipmap.ic_pc, 0), one("COPY", "コピー", R.mipmap.ic_copy, 1))
-        } catch (e: Exception) { Log.w(TAG, "shortcuts", e) }
+            val r = c.contentResolver; val p = c.getSharedPreferences("cam", Context.MODE_PRIVATE)
+            val now = Settings.Secure.getString(r, FRONT).orEmpty()
+            val mine = ComponentName.unflattenFromString(now) == me(c)
+            if (frontOn(c) && !mine) {
+                p.edit().putString("front_before", now).apply()
+                Settings.Secure.putString(r, FRONT, me(c).flattenToString())
+                Log.i(TAG, "FRONT on (before=$now)")
+            } else if (!frontOn(c) && mine) {
+                Settings.Secure.putString(r, FRONT, p.getString("front_before", "")!!.ifEmpty { null })
+                Log.i(TAG, "FRONT off")
+            }
+        } catch (e: Exception) { Log.w(TAG, "front", e) }
     }
 }
 
@@ -204,16 +215,17 @@ abstract class Take : Activity() {
         super.onCreate(b)
         overridePendingTransition(0, 0)
         if (b != null) { finish(); return }
-        val own = intent.component?.className == BarAction::class.java.name // 撮影直後のボタンから（外からは呼べない）
+        val path = if (intent.component?.className == BarAction::class.java.name) intent.getStringExtra("path") else null
+        val own = path == null && intent.component?.className == BarAction::class.java.name // 撮影直後のボタンから（外からは呼べない）
         @Suppress("DEPRECATION")
         val u: List<Uri> = if (own) listOfNotNull(intent.data)
             else if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
             else listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM))
         // 「共有後に削除」で元が消えても読めるよう、先に全部開いておく。自分の中のファイルは受け取らない
-        val s = try {
+        val s = if (path != null) try { listOf(ShotBar.open(path)) } catch (e: Exception) { Log.w(TAG, "take path", e); emptyList() } else try {
             u.filter { it.scheme == "content" && it.authority != "jp.himmel.silentcamera.files" }.map { contentResolver.openInputStream(it)!! }
         } catch (e: Exception) { Log.w(TAG, "take", e); emptyList() }
-        if (s.isEmpty() || s.size != u.size) { s.forEach { it.close() }; Link.say(this, "画像を受け取れませんでした"); finish(); return }
+        if (s.isEmpty() || path == null && s.size != u.size) { s.forEach { it.close() }; Link.say(this, "画像を受け取れませんでした"); finish(); return }
         thread {
             try {
                 val l = s.mapIndexed { n, x -> Link.take(this, x, n) }
@@ -221,6 +233,7 @@ abstract class Take : Activity() {
                     try {
                         if (pc) Link.enqueue(this, l) else { Link.clip(this, l); Link.say(this, if (l.size > 1) "${l.size}枚をコピーしました" else "コピーしました") }
                         Log.i(TAG, "TAKE pc=$pc n=${l.size}")
+                        if (path != null) ShotBar.consumed(this, path)
                         if (own) erase(u) else finish()
                     } catch (e: Exception) { Log.w(TAG, "take2", e); Link.say(this, "できませんでした。元の画像は消していません"); finish() }
                 }
@@ -243,5 +256,4 @@ abstract class Take : Activity() {
 }
 
 class PcShare : Take() { override val pc = true }
-class CopyShare : Take() { override val pc = false }
 class BarAction : Take() { override val pc get() = intent.getBooleanExtra("pc", false) }

@@ -72,7 +72,8 @@ class PowerButton : AccessibilityService() {
     }
     override fun onUnbind(i: Intent?): Boolean { off(); return super.onUnbind(i) }
     override fun onDestroy() { off(); super.onDestroy() }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    /** スクショの表示が出た合図として使うだけ。中身は読まない */
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) { bar?.kick() }
     override fun onInterrupt() {}
 }
 
@@ -148,7 +149,7 @@ class App : android.app.Application(), androidx.camera.core.CameraXConfig.Provid
 
     override fun onCreate() {
         super.onCreate()
-        thread { Link.shortcuts(this); Link.schedule(this) }
+        thread { Link.front(this); Link.schedule(this) }
         Handler(Looper.getMainLooper()).postDelayed({ Keeper.trigger(this); Keeper.check(this) }, 2500)
     }
 }

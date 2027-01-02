@@ -192,10 +192,9 @@ snap; adb shell input tap 500 700; sleep 1; adb shell dumpsys window | grep -q "
 snap; sleep 9; adb shell dumpsys window | grep -q "ShotBar" && { echo "NG bar stays 2"; exit 1; }; test "$(ss)" = 2
 echo "-- 共有の一覧から送る・コピーする（元の画像はこちらでは消さない）"
 U=$(adb shell content query --uri content://media/external/images/media --projection _id --where "relative_path\ LIKE\ \'%Screenshots%\'" | tail -1 | sed -E 's/.*_id=([0-9]+).*/\1/' | tr -d '\r')
-adb shell cmd package query-activities -a android.intent.action.SEND -t image/png --brief | tee acts.txt; grep PcShare acts.txt; grep CopyShare acts.txt
+adb shell cmd package query-activities -a android.intent.action.SEND -t image/png --brief | tee acts.txt; grep PcShare acts.txt; test "$(grep -c $PK acts.txt)" = 1
 adb logcat -c
 adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.PcShare; sleep 6; log | grep "LINK sent"; test "$(ss)" = 2; fg; test "$(ls got | wc -l)" = 3
-adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.CopyShare; sleep 3; log | grep "TAKE pc=false"
 echo "-- 圏外（中継が落ちている）でも消えず、後から届く"
 touch /tmp/gist_down; adb logcat -c
 adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.PcShare; sleep 5; log | grep "LINK fail"
@@ -204,7 +203,20 @@ echo "-- 無音カメラの「PCへ」"
 openapp; tap 撮影; sleep 6; adb logcat -c; shot pcbtn; tap PCへ; sleep 8; log | grep "LINK sent"; fg; test "$(ls got | wc -l)" = 5; identify got/*.jpg
 echo "-- ほかのアプリからは、つなぎ先を変えられない"
 adb shell dumpsys package $PK | grep -A3 PairReceiver | head; grep -q 'PairReceiver" android:exported="true" android:permission="android.permission.DUMP"' app/src/main/AndroidManifest.xml
-adb shell dumpsys shortcut | grep -E "id=(PC|COPY)" | head -4
+echo "-- 共有の一覧の先頭に出す設定"
+adb shell settings get secure nearby_sharing_component | tee front.txt; grep -q PcShare front.txt
+adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U >/dev/null; sleep 5; shot sheet; adb shell input keyevent KEYCODE_BACK
+echo "-- 仮保存の段階でボタンが出る（HyperOSと同じ順番のスクショ）"
+adb shell appops set $PK MANAGE_EXTERNAL_STORAGE allow; sleep 2; adb shell am force-stop $PK; openapp; adb shell input keyevent KEYCODE_HOME; sleep 4
+sj() { adb shell "find /sdcard/DCIM/Screenshots -name '*slow*' 2>/dev/null | wc -l" | tr -d '\r'; }
+slow() { adb logcat -c; adb shell am start -a slowshot -n com.anthropic.claude/.Fake >/dev/null; for i in $(seq 20); do sleep 0.3; log | grep -q "BAR copy" && break; done; log | grep "BAR copy" | tail -1 | tee bar.txt; }
+slow; shot bar_early; log | grep "SHOT early"; ! log | grep "SLOW published"; bartap pc; sleep 2; log | grep "TAKE pc=true n=1"; sleep 12; log | grep "ERASED later file=false"; test "$(sj)" = 0
+log | grep -n "SLOW published\|ERASED later"; fg; test "$(ls got | wc -l)" = 6
+slow; bartap copy; sleep 1; log | grep "TAKE pc=false"; adb shell am start -W -a paste -n com.anthropic.claude/.Fake; sleep 2; log | grep "PASTE 1 1220x2712"; adb shell input keyevent KEYCODE_HOME; sleep 11; test "$(sj)" = 0
+echo "-- 出たボタンに触らなければ残り、正式保存の時に二重に出ない"
+slow; sleep 12; test "$(log | grep -c 'BAR copy')" = 1; test "$(sj)" = 1
+echo "-- ふつうのスクショも消える"
+N0=$(ss); snap; bartap pc; sleep 12; log | grep "ERASED later file=false"; test "$(ss)" = "$N0"
 adb logcat -d -b crash | tee crash.txt; ! grep -q $PK crash.txt
 adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
 echo "### 加工（人物のぼかし・書類の補正）"

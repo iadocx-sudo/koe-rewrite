@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- 仮保存の段階のスクショを読み、渡した後に画面を出さずに消す（USB経由で許可した時だけ働く） -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.MANAGE_MEDIA" tools:ignore="ProtectedPermissions" />
     <!-- 通信は、GitHubの更新確認と、PCへ画像を送る時だけに使う -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -64,7 +66,6 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
@@ -76,21 +77,6 @@
             android:taskAffinity=""
             android:excludeFromRecents="true">
             <intent-filter android:label="パッとスクショ" android:icon="@mipmap/ic_pc">
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-            </intent-filter>
-        </activity>
-        <activity
-            android:name=".CopyShare"
-            android:exported="true"
-            android:label="コピー（残さない）"
-            android:icon="@mipmap/ic_copy"
-            android:theme="@style/Clear"
-            android:taskAffinity=""
-            android:excludeFromRecents="true">
-            <intent-filter android:label="コピー（残さない）" android:icon="@mipmap/ic_copy">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
