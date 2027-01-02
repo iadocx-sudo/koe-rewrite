@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import kotlin.concurrent.thread
 
 /**
  * 電源ボタン2回押しで無音カメラを開く（HyperOS用）。
@@ -40,6 +41,7 @@ class PowerButton : AccessibilityService() {
     }
 
     private var last = 0L
+    private var bar: ShotBar? = null
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = SystemClock.elapsedRealtime()
@@ -58,12 +60,14 @@ class PowerButton : AccessibilityService() {
         val f = IntentFilter(UP).apply { priority = IntentFilter.SYSTEM_HIGH_PRIORITY }
         try { unregisterReceiver(rx) } catch (_: Exception) {}
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_EXPORTED) else registerReceiver(rx, f)
+        bar?.stop(); bar = ShotBar(this).also { it.start() }
         instance = this
         Log.i(TAG, "POWER ready chosen=${chosen(this)}")
     }
 
     private fun off() {
         instance = null
+        bar?.stop(); bar = null
         try { unregisterReceiver(rx) } catch (_: Exception) {}
     }
     override fun onUnbind(i: Intent?): Boolean { off(); return super.onUnbind(i) }
@@ -144,6 +148,7 @@ class App : android.app.Application(), androidx.camera.core.CameraXConfig.Provid
 
     override fun onCreate() {
         super.onCreate()
+        thread { Link.shortcuts(this); Link.schedule(this) }
         Handler(Looper.getMainLooper()).postDelayed({ Keeper.trigger(this); Keeper.check(this) }, 2500)
     }
 }

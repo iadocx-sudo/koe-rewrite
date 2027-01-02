@@ -20,6 +20,7 @@ class Shot(val file: File, @Volatile var gallery: Uri?) { var selected = true }
 object Shots {
     private const val DAY = 24 * 3600_000L
     fun dir(c: Context) = File(c.filesDir, "shots").apply { mkdirs() }
+    private fun img(f: File) = f.extension == "jpg" || f.extension == "png"
     private fun mark(f: File) = File(f.path + ".kept")
 
     fun newFile(c: Context) =
@@ -31,8 +32,8 @@ object Shots {
         val r = c.contentResolver
         val v = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, f.name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
+            put(MediaStore.Images.Media.MIME_TYPE, if (f.extension == "png") "image/png" else "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, if (f.name.startsWith("SCR_")) "DCIM/Screenshots" else "DCIM/Camera")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val u = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: return null
@@ -56,11 +57,11 @@ object Shots {
 
     /** ギャラリーに無い写真のうち、まだアプリ内に残っているもの */
     fun leftovers(c: Context) = (dir(c).listFiles() ?: emptyArray())
-        .filter { it.name.endsWith(".jpg") && it.length() > 0 && !mark(it).exists() }.sortedByDescending { it.lastModified() }
+        .filter { img(it) && it.length() > 0 && !mark(it).exists() }.sortedByDescending { it.lastModified() }
 
     fun purge(c: Context) {
         val now = System.currentTimeMillis()
-        dir(c).listFiles()?.filter { it.name.endsWith(".jpg") }?.forEach {
+        dir(c).listFiles()?.filter { img(it) && !Link.waiting(c, it) }?.forEach {
             val kept = mark(it).exists()
             if (now - it.lastModified() > (if (kept) DAY else 3 * DAY)) { it.delete(); mark(it).delete() }
         }

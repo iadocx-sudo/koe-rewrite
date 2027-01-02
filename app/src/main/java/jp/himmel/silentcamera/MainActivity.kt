@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var allBtn: TextView
     private lateinit var claudeBtn: TextView
     private lateinit var copyBtn: TextView
+    private lateinit var pcBtn: TextView
     private lateinit var moreBtn: TextView
     private lateinit var rotatables: List<View>
 
@@ -1063,7 +1064,8 @@ class MainActivity : ComponentActivity() {
         claudeBtn.text = if (n > 1) "Claude $n" else "Claude"
         copyBtn.visibility = if (any || back) View.VISIBLE else View.GONE
         copyBtn.text = if (back) "やっぱり残す" else if (n > 1) "コピー $n" else "コピー"
-        listOf(claudeBtn, copyBtn).forEach { it.alpha = if (n > 0 || back) 1f else 0.4f }
+        pcBtn.visibility = if (any) View.VISIBLE else View.GONE
+        listOf(claudeBtn, copyBtn, pcBtn).forEach { it.alpha = if (n > 0 || back) 1f else 0.4f }
         strip.post { (strip.parent as? HorizontalScrollView)?.fullScroll(View.FOCUS_RIGHT) }
     }
 
@@ -1206,6 +1208,7 @@ class MainActivity : ComponentActivity() {
         sw(11, "QRコードを読む", "qr", true)
         sw(12, "自撮りを左右反転", "mirror", true)
         sw(13, "位置情報を付ける", "gps", false)
+        sw(16, "スクショの直後にボタンを出す", "shotbar", true)
         if (hasExt(ExtensionMode.HDR)) sw(14, "HDR", "hdr", false)
         if (hasExt(ExtensionMode.FACE_RETOUCH)) sw(15, "美肌", "beauty", false)
         val stock = packageManager.getLaunchIntentForPackage("com.android.camera")
@@ -1220,6 +1223,7 @@ class MainActivity : ComponentActivity() {
                 10 -> { flip("grid", false); showTop() }
                 11 -> flip("qr", true)
                 12 -> flip("mirror", true)
+                16 -> flip("shotbar", true)
                 13 -> if (prefs.getBoolean("gps", false)) flip("gps", false)
                     else askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 14 -> { flip("hdr", false); prefs.edit().putBoolean("beauty", false).apply(); bind() }
@@ -1452,6 +1456,9 @@ class MainActivity : ComponentActivity() {
         claudeBtn = act("Claude", 0xFFD97757.toInt(), Color.WHITE) { act { l -> unlocked { toClaude(l) } } }
         copyBtn = act("コピー", 0xFF3D6FE0.toInt(), Color.WHITE) {
             if (undo.isNotEmpty() && shots.isEmpty()) restore() else act { l -> copy(l) }
+        }
+        pcBtn = act("PCへ", 0xFFFFC629.toInt(), Color.BLACK) {
+            if (Link.token(this).isEmpty()) toast("まだPCとつながっていません") else act { l -> Link.enqueue(this, l.map { it.file }); clearOut(l) }
         }
         moreBtn = act("…", Color.TRANSPARENT, Color.WHITE) { moreMenu(it) }.apply { contentDescription = "その他"; textSize = 20f }
         col.addView(bar, LinearLayout.LayoutParams(-1, dp(56)))

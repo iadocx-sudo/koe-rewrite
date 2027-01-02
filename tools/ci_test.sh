@@ -167,6 +167,46 @@ two; top | grep $PK; adb shell settings delete system miui_refresh_rate
 echo "-- 最近のアプリの一覧に残らない"
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell dumpsys activity recents | grep -A25 'Visible recent tasks' | grep $PK && { echo "NG recents"; exit 1; }
 adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
+echo "### スクショの直後のボタン・PCへ送る"
+python3 tools/fake_gist.py serve 8099 > gist.txt 2>&1 &
+T=ghp_testtoken1234; rm -rf got; fg() { rm -rf got; python3 tools/fake_gist.py check $T got; }
+adb shell pm grant $PK android.permission.READ_MEDIA_IMAGES; adb shell appops set $PK MANAGE_MEDIA allow
+adb shell settings put secure enabled_accessibility_services $AS; adb shell settings put secure accessibility_enabled 1; sleep 5
+adb shell input keyevent KEYCODE_HOME; sleep 2
+ss() { adb shell "find /sdcard/Pictures/Screenshots /sdcard/DCIM/Screenshots -name '*.png' 2>/dev/null | wc -l" | tr -d '\r'; }
+snap() { adb logcat -c; adb shell input keyevent 120; for i in $(seq 12); do sleep 1; log | grep -q "BAR copy" && break; done; log | grep "BAR copy" | tail -1 | tee bar.txt; }
+bartap() { adb shell input tap $(sed -E "s/.*$1=([0-9]+ [0-9]+).*/\1/" bar.txt); }
+echo "-- まだつながっていない時は預かる（元は消え、控えと送る列に残る）"
+snap; shot bar; bartap pc; sleep 4; log | grep "TAKE pc=true n=1"; log | grep "ERASED true"; test "$(ss)" = 0; shot bar_after
+echo "-- USBでつなぐと、預かった分が届く"
+adb shell am broadcast -n $PK/.PairReceiver --es t $T --es b http://10.0.2.2:8099 | tee pair.txt; grep "result=1" pair.txt
+adb shell cmd jobscheduler run -f $PK 30; sleep 6; log | grep "LINK sent"; fg; test "$(ls got | wc -l)" = 1; identify got/*
+echo "-- コピー：元は消え、貼り付けられる"
+snap; bartap copy; sleep 4; log | grep "TAKE pc=false n=1"; log | grep "ERASED true"; test "$(ss)" = 0
+adb shell am start -W -a paste -n com.anthropic.claude/.Fake; sleep 3; log | grep "PASTE 1 "; ! log | grep ERR
+adb shell input keyevent KEYCODE_HOME; sleep 2
+echo "-- PCへ：1タップで届く"
+snap; bartap pc; sleep 6; log | grep "LINK sent"; test "$(ss)" = 0; fg; test "$(ls got | wc -l)" = 2
+echo "-- ほかの場所に触ると消える。何も押さなければスクショは残る"
+snap; adb shell input tap 500 700; sleep 1; adb shell dumpsys window | grep -q "ShotBar" && { echo "NG bar stays"; exit 1; }; test "$(ss)" = 1
+snap; sleep 9; adb shell dumpsys window | grep -q "ShotBar" && { echo "NG bar stays 2"; exit 1; }; test "$(ss)" = 2
+echo "-- 共有の一覧から送る・コピーする（元の画像はこちらでは消さない）"
+U=$(adb shell content query --uri content://media/external/images/media --projection _id --where "relative_path\ LIKE\ \'%Screenshots%\'" | tail -1 | sed -E 's/.*_id=([0-9]+).*/\1/' | tr -d '\r')
+adb shell cmd package query-activities -a android.intent.action.SEND -t image/png --brief | tee acts.txt; grep PcShare acts.txt; grep CopyShare acts.txt
+adb logcat -c
+adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.PcShare; sleep 6; log | grep "LINK sent"; test "$(ss)" = 2; fg; test "$(ls got | wc -l)" = 3
+adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.CopyShare; sleep 3; log | grep "TAKE pc=false"
+echo "-- 圏外（中継が落ちている）でも消えず、後から届く"
+touch /tmp/gist_down; adb logcat -c
+adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$U -n $PK/.PcShare; sleep 5; log | grep "LINK fail"
+rm /tmp/gist_down; adb shell cmd jobscheduler run -f $PK 30; sleep 6; log | grep "LINK sent"; fg; test "$(ls got | wc -l)" = 4
+echo "-- 無音カメラの「PCへ」"
+openapp; tap 撮影; sleep 6; adb logcat -c; shot pcbtn; tap PCへ; sleep 8; log | grep "LINK sent"; fg; test "$(ls got | wc -l)" = 5; identify got/*.jpg
+echo "-- ほかのアプリからは、つなぎ先を変えられない"
+adb shell dumpsys package $PK | grep -A3 PairReceiver | head; grep -q 'PairReceiver" android:exported="true" android:permission="android.permission.DUMP"' app/src/main/AndroidManifest.xml
+adb shell dumpsys shortcut | grep -E "id=(PC|COPY)" | head -4
+adb logcat -d -b crash | tee crash.txt; ! grep -q $PK crash.txt
+adb shell input keyevent KEYCODE_HOME; adb shell settings delete secure enabled_accessibility_services
 echo "### 加工（人物のぼかし・書類の補正）"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

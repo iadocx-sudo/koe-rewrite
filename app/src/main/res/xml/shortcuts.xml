@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="jp.himmel.silentcamera.PcShare">
+        <data android:mimeType="image/*" />
+        <category android:name="jp.himmel.silentcamera.PC" />
+    </share-target>
+    <share-target android:targetClass="jp.himmel.silentcamera.CopyShare">
+        <data android:mimeType="image/*" />
+        <category android:name="jp.himmel.silentcamera.COPY" />
+    </share-target>
+</shortcuts>
